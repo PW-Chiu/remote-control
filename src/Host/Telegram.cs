@@ -305,7 +305,7 @@ namespace RemoteControl
             Thread t = new Thread(delegate ()
             {
                 string err = WakeNotifier.Send(DateTime.Now, true, s);
-                string msg = err == null ? "已傳送，請看 Telegram。照片方向或相機不對請告訴我。" : "失敗：" + err;
+                string msg = err == null ? "已傳送，請看 Telegram。沒問題就按「儲存」。" : "失敗：" + err;
                 BeginInvoke((MethodInvoker)delegate { status.Text = msg; Busy(false); });
             });
             t.IsBackground = true; t.Start();
