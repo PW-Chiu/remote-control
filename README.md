@@ -1,0 +1,164 @@
+# Remote Control — 簡易遠端桌面
+
+類似 AnyDesk 的輕量遠端桌面，只有兩支小程式，**不用安裝任何執行環境**（使用 Windows 內建的 .NET Framework 4.8），原始碼用 Windows 內建的 `csc.exe` 就能編譯。
+
+| 程式 | 放在哪台 | 作用 |
+|---|---|---|
+| `RCHost.exe` | **被控端** | 背景執行、沒有視窗（右下角有圖示）。閒置時只開著監聽埠，約 1–2 MB 記憶體、0% CPU；有人連上才開始截圖 |
+| `RCClient.exe` | **控制端** | 需要時才打開，輸入 IP + 密碼就連線 |
+| 網頁版 | iPad / 手機 | 不用裝 App，用 Safari 打開被控端的網址即可（需 Tailscale） |
+
+主要功能：DXGI 顯示卡擷取畫面、加密連線、剪貼簿、檔案傳輸、遠端麥克風、隱私模式（被控端黑屏）、斷線後黑屏待命、網路慢時自動降解析度、喚醒時用相機拍照傳 Telegram 通知。
+
+> 系統需求：Windows 10 / 11（.NET Framework 4.8，Windows 10 1903 以後內建）。隱私模式需要 Windows 10 2004 以上。
+
+---
+
+## 一、編譯
+
+不需要 Visual Studio。在專案資料夾開 PowerShell 執行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+完成後會產生：
+- `dist\Host\` — 被控端（`RCHost.exe`、`install-host.cmd`、`uninstall-host.cmd`）
+- `dist\Client\RCClient.exe` — 控制端
+
+## 二、建議先裝 Tailscale（兩台電腦都裝）
+
+被控端如果在路由器後面（大部分家用網路都是），最簡單的方法是兩台都裝 [Tailscale](https://tailscale.com/download) 並登入同一個帳號，就能用 `100.x.x.x` 的 Tailscale IP 互連，**不用設定路由器轉發**。iPad 網頁版也必須透過 Tailscale。
+
+不用 Tailscale 的話：被控端要有固定 IP，並在路由器把 TCP 5960 轉發（Port Forwarding）到被控電腦的內網 IP。
+
+## 三、安裝被控端
+
+1. 把整個 `dist\Host` 資料夾複製到被控電腦。
+2. 雙擊 `install-host.cmd`（會要求系統管理員權限）：
+   - 設定連接埠（預設 5960）和連線密碼（至少 8 字元，建議 12 字元以上）
+   - 自動安裝到 `%LOCALAPPDATA%\RemoteControl`
+   - 設定登入 Windows 後以系統管理員權限自動啟動（遠端才能操作系統管理員視窗）
+   - 新增 Windows 防火牆規則
+3. 第一次安裝後建議重新開機一次（黑屏功能才能完全遮住開始選單）。
+4. 被控電腦必須**開機、已登入 Windows，且不能睡眠**，請照下面「四、關閉睡眠」設定。
+
+## 四、關閉睡眠（被控端必做）
+
+RCHost 執行時會請 Windows 不要睡眠，但仍建議把電源設定改好。開始功能表搜尋「PowerShell」→ 右鍵 →「以系統管理員身分執行」，一行一行貼上執行：
+
+```powershell
+# 插電時永不睡眠
+powercfg /change standby-timeout-ac 0
+# 用電池時永不睡眠（桌機可略過）
+powercfg /change standby-timeout-dc 0
+# 永不休眠
+powercfg /change hibernate-timeout-ac 0
+powercfg /change hibernate-timeout-dc 0
+```
+
+### 新式電腦（新式待機 / Modern Standby / S0）要多做這步
+
+先確認是不是新式待機電腦：
+
+```powershell
+powercfg /a
+```
+
+結果第一段如果有「**待命 (S0 低電源閒置)**」或「Standby (S0 Low Power Idle)」，就是新式待機。這種電腦（多數近年的筆電、部分新桌機）**螢幕一關就會進入待機，網路也跟著斷，遠端就連不上**，所以一定要把「關閉螢幕」也設成永不：
+
+```powershell
+# 插電時螢幕永不關閉
+powercfg /change monitor-timeout-ac 0
+# 用電池時螢幕永不關閉（筆電需要時再執行）
+powercfg /change monitor-timeout-dc 0
+```
+
+想讓螢幕看起來是關的，請用 RCHost 右下角圖示的「立即黑屏（保持可連線）」，或斷線時勾選「斷開後黑屏待命」——畫面全黑、亮度調到最低，但不會觸發待機。
+
+檢查是否有程式阻止或要求睡眠：
+
+```powershell
+powercfg /requests
+```
+
+## 五、連線
+
+### Windows 控制端
+打開 `RCClient.exe`，輸入 `IP` 或 `IP:埠`、密碼，按連線。建議把 `RCClient.exe` 放到 `%LOCALAPPDATA%\RemoteControl` 並在桌面建立捷徑。
+
+- 工具列：全螢幕（或 `Ctrl+Alt+F` 切換）、剪貼簿雙向傳送、Win 鍵、工作管理員、畫質
+- 視窗在前景時，所有按鍵（含 Alt+F4、方向鍵）都送到遠端
+
+### iPad / 網頁版
+- iPad 安裝 **Tailscale**（App Store）並登入同一個帳號。
+- 用 Safari 打開 `http://<被控端 Tailscale IP>:5961`（連接埠 = 主連接埠 + 1），輸入密碼連線。
+- **請用「分享 → 加入主畫面」**，從主畫面打開就是全螢幕，往下滑也不會退出。
+- 右上角 ☰ 選單：觸控方式（觸控板／直接點）、畫質、隱私模式、還原縮放、斷開。
+- **觸控板模式**：單指滑動移動游標、點一下左鍵、點兩下雙擊、點一下後按住拖曳；兩指點一下右鍵、兩指滑動捲動、兩指捏合縮放。
+- **直接點模式**：點哪裡就點哪裡、單指拖曳、長按右鍵。
+- 可接藍牙滑鼠、巧控板、實體鍵盤（⌘ 當 Ctrl 用）。
+- **打字**：按右上角 ⌨ 叫出鍵盤，可直接用中文輸入法；鍵盤上方有 Esc、Tab、Ctrl、Alt、Shift、Win、方向鍵等。Ctrl/Alt/Shift/Win 按一下亮起，再按下一個鍵就是組合鍵。
+- 網頁版只接受 Tailscale 與本機連線。想關閉網頁版：在 `host.ini` 加一行 `WebPort=0`。
+- 網頁版目前不支援剪貼簿、檔案傳輸、麥克風（請用 RCClient）。
+
+## 檔案傳輸（RCClient 工具列「檔案傳輸」）
+- **本機 → 遠端**：把檔案或資料夾拖到遠端畫面上，或用選單「傳送檔案／資料夾到遠端…」。存到遠端桌面的「遠端傳來的檔案」資料夾。
+- **遠端 → 本機**：在遠端檔案總管選取檔案、按 **Ctrl+C**，再按「下載遠端檔案」。存到本機的「下載\RemoteControl」。
+- 同名檔案會自動改名為「檔名 (2)」，不會覆蓋。
+- 改遠端存放位置：在被控端 `host.ini` 加一行 `Inbox=D:\收件匣`，再從右下角圖示選「重新啟動」。
+
+## 隱私模式與斷線黑屏（連線視窗可勾選）
+- **隱私模式**：連線期間被控端螢幕蓋一層全黑畫面、游標也隱藏；控制端照樣看得到桌面。
+- **斷開後黑屏待命**：斷線後被控端保持全黑、亮度調到 0；有人在那台電腦前按鍵盤或動滑鼠就自動恢復。
+- 新式待機的電腦只能做到「全黑 + 最低亮度」，背光會殘留一點；非新式待機的電腦會真的關掉螢幕背光。
+- 開始功能表、工作檢視等少數系統畫面可能會蓋在黑幕上面。
+
+## 喚醒通知（Telegram + 相機拍照）
+- 被控端進入黑屏待命後，如果有人在那台電腦前按鍵盤或動滑鼠，就用相機拍一張照片，透過 Telegram 機器人傳給你（逆光時會自動提亮人物）。
+- 每進入一次黑屏待命只通知一次；你自己從遠端連回去不會通知。
+- 設定：在被控端右下角圖示選「喚醒通知（Telegram）…」：
+  1. Telegram 搜尋 **@BotFather**（認明藍色勾勾），傳 `/newbot` 建立機器人，把金鑰貼到視窗裡（**不要把金鑰貼到其他地方**）。
+  2. 在 Telegram 打開你的機器人按「開始」。
+  3. 按「連結機器人」→「測試」→「儲存」。
+- 金鑰以 Windows DPAPI 加密存在 `%LOCALAPPDATA%\RemoteControl\telegram.dat`。
+- 拍照需要開啟 Windows 設定 → 隱私權 → 相機 →「允許桌面應用程式存取相機」。
+
+## 遠端麥克風（把控制端的聲音當成被控端的麥克風）
+- 被控端先安裝免費的 [VB-Audio Virtual Cable](https://vb-audio.com/Cable/)（以系統管理員執行 `VBCABLE_Setup_x64.exe` → Install Driver → 重新開機）。
+- 連線後按工具列「麥克風：關」切成「開」，被控端會自動把預設麥克風切到「CABLE Output」；關閉或斷線時自動切回。
+
+## 效能
+- 用 DXGI Desktop Duplication 擷取畫面，畫面沒變時幾乎不吃 CPU；不支援時自動改用 GDI。
+- 大範圍變動先用較低畫質送，停下來後自動補成清晰版。
+- 游標由控制端自己畫，移動不用等畫面。
+- **網路慢時自動降解析度**：被控端估計網路速度，太慢時（例如 Tailscale 走中繼）自動改送長寬各一半的畫面；區網或網路變快會自動換回。
+- 效能統計每 10 秒寫在被控端 `host.log`。
+- 檢查 Tailscale 是否直連：`tailscale ping <對方 IP>`，看到 `via DERP(...)` 就是走中繼（較慢）。
+- 被控端更新後，控制端的 RCClient 也建議換成同一版。
+
+## 安全性
+- 密碼不在網路上傳送：用 PBKDF2-SHA256 推導金鑰做挑戰/回應，雙方互相驗證。
+- 畫面與鍵盤資料用 AES-256 加密 + HMAC-SHA256 防篡改。
+- 同一 IP 連續輸錯 5 次封鎖 10 分鐘；連線紀錄在 `%LOCALAPPDATA%\RemoteControl\host.log`。
+- 被控端只保存經 DPAPI 加密的金鑰，不保存明文密碼。
+
+## 限制
+- 無法操作 Windows 鎖定畫面、登入畫面、UAC 安全桌面（Windows 對一般程式的限制）。被控端請不要鎖定畫面，或關閉 UAC 的「安全桌面」提示。
+- 不支援 Ctrl+Alt+Del、遠端聲音播放到控制端。
+- 畫面用 JPEG 差異傳輸，適合一般操作，不適合看影片、玩遊戲。
+
+## 改密碼與移除
+- 改密碼：右下角圖示選「修改密碼」，或執行 `%LOCALAPPDATA%\RemoteControl\RCHost.exe --setup` 後重新啟動 RCHost。
+- 移除：執行 `dist\Host\uninstall-host.cmd`。或以系統管理員 PowerShell 手動移除：
+
+```powershell
+Get-Process RCHost -ErrorAction SilentlyContinue | Stop-Process -Force
+schtasks /Delete /TN RemoteControlHost /F
+netsh advfirewall firewall delete rule name="RemoteControl Host"
+Remove-Item "$env:LOCALAPPDATA\RemoteControl" -Recurse -Force
+```
+
+## 授權
+
+[MIT License](LICENSE)

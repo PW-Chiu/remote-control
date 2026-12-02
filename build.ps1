@@ -1,0 +1,25 @@
+﻿# 用 Windows 内建的 .NET Framework 编译器编译，不需要安装任何东西
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if (-not (Test-Path $csc)) { $csc = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
+
+$hostOut = Join-Path $root 'dist\Host'
+$clientOut = Join-Path $root 'dist\Client'
+New-Item -ItemType Directory -Force $hostOut, $clientOut | Out-Null
+
+$refs = '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Security.dll', '/r:System.Management.dll'
+$wpf = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF"
+if (-not (Test-Path $wpf)) { $wpf = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\WPF" }
+$uia = "/lib:$wpf", '/r:UIAutomationClient.dll', '/r:UIAutomationTypes.dll', '/r:WindowsBase.dll'
+$common = '/nologo', '/optimize+', '/target:winexe', '/platform:anycpu', '/codepage:65001', "/win32icon:$root\assets\app.ico"
+
+& $csc @common @refs "/out:$hostOut\RCHost.exe" "/resource:$root\src\Web\web.html,web.html" "/resource:$root\assets\web-icon.png,web-icon.png" "$root\src\Host\WebServer.cs" "$root\src\Common\Protocol.cs" "$root\src\Common\FileTransfer.cs" "$root\src\Common\Audio.cs" "$root\src\Host\Host.cs" "$root\src\Host\Privacy.cs" "$root\src\Host\Tray.cs" "$root\src\Host\Standby.cs" "$root\src\Host\Autostart.cs" "$root\src\Host\MicSwitch.cs" "$root\src\Host\Caret.cs" "$root\src\Host\Dxgi.cs" "$root\src\Host\CursorImage.cs" "$root\src\Host\Camera.cs" "$root\src\Host\Telegram.cs" @uia
+if ($LASTEXITCODE -ne 0) { throw 'RCHost 编译失败' }
+& $csc @common @refs "/out:$clientOut\RCClient.exe" "$root\src\Common\Protocol.cs" "$root\src\Common\FileTransfer.cs" "$root\src\Common\Audio.cs" "$root\src\Client\Client.cs"
+if ($LASTEXITCODE -ne 0) { throw 'RCClient 编译失败' }
+
+Copy-Item "$root\scripts\*" $hostOut -Force
+Write-Host "完成：" -ForegroundColor Green
+Write-Host "  被控端（固定 IP 那台）: $hostOut"
+Write-Host "  控制端（你这台）:       $clientOut\RCClient.exe"

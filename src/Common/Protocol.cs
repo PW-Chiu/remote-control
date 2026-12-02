@@ -1,0 +1,282 @@
+// 共用：协议常量、密钥推导、加密通道 (C# 5, .NET Framework 4.7.2+)
+using System;
+using System.IO;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace RemoteControl
+{
+    static class Proto
+    {
+        public const int DefaultPort = 5960;
+        public const int DefaultIterations = 150000;
+        public const int MaxMessage = 64 * 1024 * 1024;
+        public static readonly byte[] Magic = Encoding.ASCII.GetBytes("RCv1");
+
+        // Host -> Client
+        public const byte ScreenInfo = 1;
+        public const byte Frame = 2;
+        public const byte ClipText = 3;
+        public const byte PrivacyStatus = 4;   // bool on, string message
+        public const byte CursorShape = 7;     // int hotX, hotY, w, h, int len + PNG（含透明）
+        public const byte CursorPos = 8;       // int x, y, bool visible（游標由控制端自己畫）
+        public const byte CaretPos = 6;       // int x, y, w, h：遠端正在輸入的位置（w=0 表示不知道）
+        public const byte MicStatus = 5;       // bool ok, string message（遠端麥克風）
+
+        // Client -> Host
+        public const byte Ack = 20;
+        public const byte MouseMove = 21;
+        public const byte MouseButton = 22;
+        public const byte MouseWheel = 23;
+        public const byte Key = 24;
+        public const byte Settings = 25;       // int quality, bool privacy, bool screenOffOnExit
+        public const byte ClipSet = 26;
+        public const byte ClipGet = 27;
+        public const byte MicData = 28;        // 原始 PCM：48kHz、16-bit、單聲道
+        public const byte MicStop = 29;
+        public const byte CaretWatch = 31;     // bool：網頁版鍵盤打開時要求回報游標（插入點）位置
+        public const byte KeyText = 30;        // string：直接輸入文字（Unicode，網頁版打字用，不經過輸入法）
+
+        static readonly RandomNumberGenerator rng = RandomNumberGenerator.Create();
+
+        public static byte[] RandomBytes(int n)
+        {
+            byte[] b = new byte[n];
+            lock (rng) rng.GetBytes(b);
+            return b;
+        }
+
+        public static byte[] DeriveKey(string password, byte[] salt, int iterations)
+        {
+            using (Rfc2898DeriveBytes kdf = new Rfc2898DeriveBytes(Encoding.UTF8.GetBytes(password), salt, iterations, HashAlgorithmName.SHA256))
+                return kdf.GetBytes(32);
+        }
+
+        public static byte[] Hmac(byte[] key, string label, byte[] a, byte[] b)
+        {
+            using (HMACSHA256 h = new HMACSHA256(key))
+            {
+                byte[] l = Encoding.ASCII.GetBytes(label);
+                h.TransformBlock(l, 0, l.Length, null, 0);
+                h.TransformBlock(a, 0, a.Length, null, 0);
+                h.TransformFinalBlock(b, 0, b.Length);
+                return h.Hash;
+            }
+        }
+
+        public static bool FixedEquals(byte[] a, int aOff, byte[] b, int len)
+        {
+            if (b.Length != len || a.Length - aOff < len) return false;
+            int diff = 0;
+            for (int i = 0; i < len; i++) diff |= a[aOff + i] ^ b[i];
+            return diff == 0;
+        }
+
+        public static void ReadExact(Stream s, byte[] buf, int off, int count)
+        {
+            while (count > 0)
+            {
+                int n = s.Read(buf, off, count);
+                if (n <= 0) throw new EndOfStreamException("连线已关闭");
+                off += n; count -= n;
+            }
+        }
+
+        public static byte[] ReadBytes(Stream s, int n)
+        {
+            byte[] b = new byte[n];
+            ReadExact(s, b, 0, n);
+            return b;
+        }
+
+        public static void PutBE(byte[] b, int off, int v)
+        {
+            b[off] = (byte)(v >> 24); b[off + 1] = (byte)(v >> 16); b[off + 2] = (byte)(v >> 8); b[off + 3] = (byte)v;
+        }
+
+        public static int GetBE(byte[] b, int off)
+        {
+            return (b[off] << 24) | (b[off + 1] << 16) | (b[off + 2] << 8) | b[off + 3];
+        }
+    }
+
+    class AuthException : Exception
+    {
+        public AuthException(string msg) : base(msg) { }
+    }
+
+    /// <summary>
+    /// 认证 + 加密通道。双方都用密码推导出的金钥 K 做挑战/回应，
+    /// 之后每则讯息都用 AES-256-CBC 加密 + HMAC-SHA256（含序号，防重放/篡改）。
+    /// 密码本身永远不会在网络上传送。
+    /// </summary>
+    /// <summary>一條傳訊息的連線：RCClient 用加密的 SecureChannel，網頁版用 WebSocket。</summary>
+    interface IChannel : IDisposable
+    {
+        void Send(byte[] data);
+        byte[] Receive();
+    }
+
+    sealed class SecureChannel : IChannel
+    {
+        readonly TcpClient tcp;
+        readonly NetworkStream ns;
+        readonly byte[] sendEnc, sendMac, recvEnc, recvMac;
+        readonly Aes aesSend, aesRecv;
+        readonly object sendLock = new object();
+        long sendSeq, recvSeq;
+        public long BytesSent, BytesReceived;
+
+        SecureChannel(TcpClient tcp, NetworkStream ns, byte[] k, byte[] sn, byte[] cn, bool isServer)
+        {
+            this.tcp = tcp; this.ns = ns;
+            byte[] encC2S = Proto.Hmac(k, "enc-c2s", sn, cn);
+            byte[] macC2S = Proto.Hmac(k, "mac-c2s", sn, cn);
+            byte[] encS2C = Proto.Hmac(k, "enc-s2c", sn, cn);
+            byte[] macS2C = Proto.Hmac(k, "mac-s2c", sn, cn);
+            if (isServer) { sendEnc = encS2C; sendMac = macS2C; recvEnc = encC2S; recvMac = macC2S; }
+            else { sendEnc = encC2S; sendMac = macC2S; recvEnc = encS2C; recvMac = macS2C; }
+            aesSend = new AesCryptoServiceProvider(); aesSend.Mode = CipherMode.CBC; aesSend.Padding = PaddingMode.PKCS7;
+            aesRecv = new AesCryptoServiceProvider(); aesRecv.Mode = CipherMode.CBC; aesRecv.Padding = PaddingMode.PKCS7;
+        }
+
+        /// <summary>伺服端握手。密码错误时回传 null。</summary>
+        public static SecureChannel ServerHandshake(TcpClient tcp, byte[] key, byte[] salt, int iterations)
+        {
+            NetworkStream ns = tcp.GetStream();
+            byte[] sn = Proto.RandomBytes(16);
+            byte[] hello = new byte[4 + 16 + 4 + 16];
+            Buffer.BlockCopy(Proto.Magic, 0, hello, 0, 4);
+            Buffer.BlockCopy(salt, 0, hello, 4, 16);
+            Proto.PutBE(hello, 20, iterations);
+            Buffer.BlockCopy(sn, 0, hello, 24, 16);
+            ns.Write(hello, 0, hello.Length);
+
+            byte[] reply = Proto.ReadBytes(ns, 16 + 32);
+            byte[] cn = new byte[16];
+            Buffer.BlockCopy(reply, 0, cn, 0, 16);
+            if (!Proto.FixedEquals(reply, 16, Proto.Hmac(key, "auth-c", sn, cn), 32)) return null;
+
+            byte[] proofS = Proto.Hmac(key, "auth-s", sn, cn);
+            ns.Write(proofS, 0, proofS.Length);
+            return new SecureChannel(tcp, ns, key, sn, cn, true);
+        }
+
+        public static SecureChannel ClientHandshake(TcpClient tcp, string password)
+        {
+            NetworkStream ns = tcp.GetStream();
+            byte[] hello = Proto.ReadBytes(ns, 40);
+            if (!Proto.FixedEquals(hello, 0, Proto.Magic, 4)) throw new IOException("对方不是 Remote Control 主机（或版本不符）");
+            byte[] salt = new byte[16]; Buffer.BlockCopy(hello, 4, salt, 0, 16);
+            int iterations = Proto.GetBE(hello, 20);
+            if (iterations < 10000 || iterations > 5000000) throw new IOException("主机参数异常");
+            byte[] sn = new byte[16]; Buffer.BlockCopy(hello, 24, sn, 0, 16);
+
+            byte[] key = Proto.DeriveKey(password, salt, iterations);
+            byte[] cn = Proto.RandomBytes(16);
+            byte[] proofC = Proto.Hmac(key, "auth-c", sn, cn);
+            byte[] reply = new byte[48];
+            Buffer.BlockCopy(cn, 0, reply, 0, 16);
+            Buffer.BlockCopy(proofC, 0, reply, 16, 32);
+            ns.Write(reply, 0, reply.Length);
+
+            byte[] proofS;
+            try { proofS = Proto.ReadBytes(ns, 32); }
+            catch (IOException) { throw new AuthException("密码错误（或此 IP 因多次输错被暂时封锁）"); }
+            if (!Proto.FixedEquals(proofS, 0, Proto.Hmac(key, "auth-s", sn, cn), 32))
+                throw new AuthException("主机身份验证失败，可能遭到中间人攻击");
+            return new SecureChannel(tcp, ns, key, sn, cn, false);
+        }
+
+        byte[] Mac(byte[] macKey, long seq, byte[] buf, int off, int len)
+        {
+            using (HMACSHA256 h = new HMACSHA256(macKey))
+            {
+                byte[] s = BitConverter.GetBytes(seq);
+                h.TransformBlock(s, 0, 8, null, 0);
+                h.TransformFinalBlock(buf, off, len);
+                return h.Hash;
+            }
+        }
+
+        public void Send(byte[] data)
+        {
+            lock (sendLock)
+            {
+                byte[] iv = Proto.RandomBytes(16);
+                byte[] ct;
+                using (ICryptoTransform enc = aesSend.CreateEncryptor(sendEnc, iv))
+                    ct = enc.TransformFinalBlock(data, 0, data.Length);
+                int body = 16 + ct.Length;
+                byte[] packet = new byte[4 + body + 32];
+                Proto.PutBE(packet, 0, body + 32);
+                Buffer.BlockCopy(iv, 0, packet, 4, 16);
+                Buffer.BlockCopy(ct, 0, packet, 20, ct.Length);
+                byte[] mac = Mac(sendMac, sendSeq, packet, 4, body);
+                Buffer.BlockCopy(mac, 0, packet, 4 + body, 32);
+                ns.Write(packet, 0, packet.Length);
+                sendSeq++;
+                BytesSent += packet.Length;
+            }
+        }
+
+        /// <summary>只由单一执行绪呼叫。</summary>
+        public byte[] Receive()
+        {
+            byte[] hdr = Proto.ReadBytes(ns, 4);
+            int total = Proto.GetBE(hdr, 0);
+            if (total < 16 + 16 + 32 || total > Proto.MaxMessage) throw new IOException("封包长度异常");
+            byte[] packet = Proto.ReadBytes(ns, total);
+            int body = total - 32;
+            if (!Proto.FixedEquals(packet, body, Mac(recvMac, recvSeq, packet, 0, body), 32))
+                throw new IOException("封包验证失败");
+            recvSeq++;
+            BytesReceived += total + 4;
+            byte[] iv = new byte[16];
+            Buffer.BlockCopy(packet, 0, iv, 0, 16);
+            using (ICryptoTransform dec = aesRecv.CreateDecryptor(recvEnc, iv))
+                return dec.TransformFinalBlock(packet, 16, body - 16);
+        }
+
+        public void Dispose()
+        {
+            try { tcp.Close(); } catch { }
+            try { aesSend.Dispose(); aesRecv.Dispose(); } catch { }
+        }
+    }
+
+    static class Msg
+    {
+        public static byte[] Build(byte type, Action<BinaryWriter> body)
+        {
+            using (MemoryStream ms = new MemoryStream())
+            using (BinaryWriter w = new BinaryWriter(ms, Encoding.UTF8))
+            {
+                w.Write(type);
+                if (body != null) body(w);
+                w.Flush();
+                return ms.ToArray();
+            }
+        }
+
+        public static BinaryReader Reader(byte[] m)
+        {
+            return new BinaryReader(new MemoryStream(m, 1, m.Length - 1, false), Encoding.UTF8);
+        }
+    }
+
+    static class Dpi
+    {
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetProcessDPIAware();
+
+        public static void Enable()
+        {
+            try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch { }
+            try { SetProcessDPIAware(); } catch { }
+        }
+    }
+}

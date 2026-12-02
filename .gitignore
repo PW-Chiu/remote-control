@@ -1,0 +1,18 @@
+# 編譯輸出
+dist/
+*.exe
+*.zip
+*.pdb
+
+# 個人用的工具與測試（含個人電腦位址、測試截圖）
+tools/bench/
+tools/update-5080.ps1
+
+# 被控端執行時產生的設定與紀錄（含加密金鑰）
+host.ini
+host.log
+telegram.dat
+*.log
+
+# 本機筆記
+移除RCHost與防睡眠指令.txt

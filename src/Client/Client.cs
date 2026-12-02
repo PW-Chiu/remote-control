@@ -1,0 +1,1397 @@
+// 控制端：需要时才打开，输入主机 IP 与密码即可连线。
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace RemoteControl
+{
+    /// <summary>把遠端游標圖（含透明）做成本機游標：本機系統直接畫，移動零延遲。</summary>
+    static class CursorMaker
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct ICONINFO { public bool fIcon; public int xHotspot, yHotspot; public IntPtr hbmMask, hbmColor; }
+        [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr h, out ICONINFO ii);
+        [DllImport("user32.dll")] static extern IntPtr CreateIconIndirect(ref ICONINFO ii);
+        [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+
+        public static IntPtr Create(Bitmap b, int hotX, int hotY)
+        {
+            IntPtr icon = b.GetHicon();
+            try
+            {
+                ICONINFO ii;
+                if (!GetIconInfo(icon, out ii)) return IntPtr.Zero;
+                ii.fIcon = false;
+                ii.xHotspot = Math.Max(0, Math.Min(b.Width - 1, hotX));
+                ii.yHotspot = Math.Max(0, Math.Min(b.Height - 1, hotY));
+                IntPtr c = CreateIconIndirect(ref ii);
+                if (ii.hbmMask != IntPtr.Zero) DeleteObject(ii.hbmMask);
+                if (ii.hbmColor != IntPtr.Zero) DeleteObject(ii.hbmColor);
+                return c;
+            }
+            finally { DestroyIcon(icon); }
+        }
+    }
+
+    static class ClientProgram
+    {
+        [STAThread]
+        static void Main()
+        {
+            Dpi.Enable();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            while (true)
+            {
+                SecureChannel ch; string addr; int quality; bool privacy, offOnExit;
+                using (ConnectForm cf = new ConnectForm())
+                {
+                    if (cf.ShowDialog() != DialogResult.OK) return;
+                    ch = cf.Channel; addr = cf.Address; quality = cf.Quality;
+                    privacy = cf.Privacy; offOnExit = cf.OffOnExit;
+                }
+                using (ViewerForm vf = new ViewerForm(ch, addr, quality, privacy, offOnExit))
+                    vf.ShowDialog();
+            }
+        }
+    }
+
+    static class ClientSettings
+    {
+        static string PathName
+        {
+            get
+            {
+                string d = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemoteControl");
+                Directory.CreateDirectory(d);
+                return System.IO.Path.Combine(d, "client.txt");
+            }
+        }
+
+        public static string[] Load()
+        {
+            try { return File.ReadAllLines(PathName); } catch { return new string[0]; }
+        }
+
+        public static void Save(string addr, int qualityIndex, bool privacy, bool offOnExit)
+        {
+            try { File.WriteAllLines(PathName, new string[] { addr, qualityIndex.ToString(), privacy ? "1" : "0", offOnExit ? "1" : "0" }); } catch { }
+        }
+
+        static string HostsPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "hosts.txt"); } }
+
+        /// <summary>常用电脑清单（名称 + IP[:埠]），一行一台：名称&lt;Tab&gt;地址</summary>
+        public static List<HostEntry> LoadHosts(string lastAddr)
+        {
+            List<HostEntry> list = new List<HostEntry>();
+            try
+            {
+                foreach (string line in File.ReadAllLines(HostsPath, System.Text.Encoding.UTF8))
+                {
+                    int tab = line.IndexOf('\t');
+                    if (tab <= 0) continue;
+                    HostEntry e = new HostEntry();
+                    e.Name = line.Substring(0, tab).Trim();
+                    e.Addr = line.Substring(tab + 1).Trim();
+                    if (e.Addr.Length > 0) list.Add(e);
+                }
+            }
+            catch { }
+            // 旧版只记得一个地址：转成清单里的第一台
+            if (list.Count == 0 && !string.IsNullOrEmpty(lastAddr))
+            {
+                HostEntry e = new HostEntry(); e.Name = "我的电脑"; e.Addr = lastAddr;
+                list.Add(e);
+            }
+            return list;
+        }
+
+        public static void SaveHosts(IEnumerable<HostEntry> hosts)
+        {
+            List<string> lines = new List<string>();
+            foreach (HostEntry e in hosts)
+                if (e.Addr.Trim().Length > 0)
+                    lines.Add(e.Name.Replace("\t", " ").Trim() + "\t" + e.Addr.Trim());
+            try { File.WriteAllLines(HostsPath, lines.ToArray(), System.Text.Encoding.UTF8); } catch { }
+        }
+    }
+
+    class HostEntry
+    {
+        public string Name = "", Addr = "";
+        public override string ToString()
+        {
+            string n = Name.Trim().Length > 0 ? Name.Trim() : "（未命名）";
+            return Addr.Trim().Length > 0 ? n + "   " + Addr.Trim() : n;
+        }
+    }
+
+    class ConnectForm : Form
+    {
+        readonly TextBox addr = new TextBox(), pw = new TextBox(), nameBox = new TextBox();
+        readonly ComboBox qual = new ComboBox(), hostList = new ComboBox();
+        readonly Button addBtn = new Button(), delBtn = new Button();
+        List<HostEntry> hosts;
+        bool syncing;
+        readonly CheckBox privacyBox = new CheckBox(), offBox = new CheckBox();
+        readonly Button go = new Button();
+        readonly Label status = new Label();
+        public SecureChannel Channel;
+        public string Address;
+        public int Quality;
+        public bool Privacy, OffOnExit;
+        static readonly int[] Qualities = { 80, 60, 40 };
+
+        public ConnectForm()
+        {
+            Text = "Remote Control 连线";
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Font = new Font("Microsoft YaHei UI", 9f);
+            ClientSize = new Size(400, 330);
+
+            // 电脑清单：下拉选择，名称可自订
+            Label hl = new Label(); hl.Text = "电脑:"; hl.Location = new Point(15, 18); hl.AutoSize = true; Controls.Add(hl);
+            hostList.DropDownStyle = ComboBoxStyle.DropDownList;
+            hostList.Location = new Point(120, 15); hostList.Width = 155; hostList.DropDownWidth = 300;
+            Controls.Add(hostList);
+            addBtn.Text = "新增"; addBtn.Location = new Point(280, 14); addBtn.Size = new Size(52, 26);
+            delBtn.Text = "删除"; delBtn.Location = new Point(334, 14); delBtn.Size = new Size(52, 26);
+            Controls.Add(addBtn); Controls.Add(delBtn);
+
+            AddRow("名称:", nameBox, 50);
+            AddRow("主机 IP[:埠]:", addr, 85);
+            AddRow("密码:", pw, 120); pw.UseSystemPasswordChar = true;
+            Label ql = new Label(); ql.Text = "画质:"; ql.Location = new Point(15, 158); ql.AutoSize = true; Controls.Add(ql);
+            qual.DropDownStyle = ComboBoxStyle.DropDownList;
+            qual.Items.AddRange(new object[] { "高（区网）", "中", "低（网路慢时）" });
+            qual.Location = new Point(120, 155); qual.Width = 150;
+            Controls.Add(qual);
+
+            string[] s = ClientSettings.Load();
+            string lastAddr = s.Length > 0 ? s[0] : "";
+            int qi = 1;
+            if (s.Length > 1) int.TryParse(s[1], out qi);
+            qual.SelectedIndex = Math.Max(0, Math.Min(2, qi));
+
+            privacyBox.Text = "隐私模式：操作时对方萤幕保持全黑";
+            privacyBox.Location = new Point(15, 190); privacyBox.AutoSize = true;
+            privacyBox.Checked = s.Length > 2 ? s[2] == "1" : true;
+            offBox.Text = "断开后让对方萤幕黑屏待命（不会睡眠断线）";
+            offBox.Location = new Point(15, 215); offBox.AutoSize = true;
+            offBox.Checked = s.Length > 3 ? s[3] == "1" : true;
+            Controls.Add(privacyBox); Controls.Add(offBox);
+
+            status.Location = new Point(15, 248); status.Size = new Size(370, 20); status.ForeColor = Color.Firebrick;
+            Controls.Add(status);
+
+            go.Text = "连线"; go.Location = new Point(290, 282); go.Size = new Size(95, 32);
+            go.Click += delegate { Connect(); };
+            Controls.Add(go);
+            AcceptButton = go;
+
+            hosts = ClientSettings.LoadHosts(lastAddr);
+            if (hosts.Count == 0) { HostEntry e = new HostEntry(); e.Name = "新电脑"; hosts.Add(e); }
+            foreach (HostEntry e in hosts) hostList.Items.Add(e);
+            int sel = 0;
+            for (int i = 0; i < hosts.Count; i++) if (hosts[i].Addr == lastAddr) { sel = i; break; }
+
+            hostList.SelectedIndexChanged += delegate { ShowSelected(); };
+            nameBox.TextChanged += delegate { EditSelected(); };
+            addr.TextChanged += delegate { EditSelected(); };
+            addBtn.Click += delegate
+            {
+                HostEntry e = new HostEntry(); e.Name = "新电脑";
+                hosts.Add(e); hostList.Items.Add(e);
+                hostList.SelectedIndex = hostList.Items.Count - 1;
+                nameBox.Focus(); nameBox.SelectAll();
+            };
+            delBtn.Click += delegate
+            {
+                int i = hostList.SelectedIndex;
+                if (i < 0) return;
+                if (MessageBox.Show(this, "要从清单删除「" + hosts[i].ToString().Trim() + "」吗？", Text,
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                hosts.RemoveAt(i); hostList.Items.RemoveAt(i);
+                if (hosts.Count == 0) { HostEntry e = new HostEntry(); e.Name = "新电脑"; hosts.Add(e); hostList.Items.Add(e); }
+                hostList.SelectedIndex = Math.Min(i, hosts.Count - 1);
+                ClientSettings.SaveHosts(hosts);
+            };
+
+            hostList.SelectedIndex = sel;
+            ShowSelected();
+            Shown += delegate { if (addr.Text.Length > 0) pw.Focus(); else addr.Focus(); };
+        }
+
+        void ShowSelected()
+        {
+            int i = hostList.SelectedIndex;
+            if (i < 0 || syncing) return;
+            syncing = true;
+            nameBox.Text = hosts[i].Name;
+            addr.Text = hosts[i].Addr;
+            syncing = false;
+            delBtn.Enabled = hosts.Count > 1 || hosts[i].Addr.Length > 0;
+        }
+
+        // 编辑名称或地址时，同步更新下拉清单里的显示
+        void EditSelected()
+        {
+            if (syncing) return;
+            int i = hostList.SelectedIndex;
+            if (i < 0) return;
+            hosts[i].Name = nameBox.Text;
+            hosts[i].Addr = addr.Text.Trim();
+            syncing = true;
+            hostList.Items[i] = hosts[i];   // 重新整理显示文字
+            syncing = false;
+        }
+
+        void AddRow(string label, TextBox box, int y)
+        {
+            Label l = new Label(); l.Text = label; l.Location = new Point(15, y + 3); l.AutoSize = true;
+            box.Location = new Point(120, y); box.Width = 245;
+            Controls.Add(l); Controls.Add(box);
+        }
+
+        void Connect()
+        {
+            string a = addr.Text.Trim();
+            string password = pw.Text;
+            if (a.Length == 0) { status.Text = "请输入主机 IP"; return; }
+            string host = a; int port = Proto.DefaultPort;
+            int colon = a.LastIndexOf(':');
+            if (colon > 0 && a.IndexOf(':') == colon)
+            {
+                host = a.Substring(0, colon);
+                if (!int.TryParse(a.Substring(colon + 1), out port)) { status.Text = "埠号格式错误"; return; }
+            }
+            int qi = qual.SelectedIndex;
+            bool priv = privacyBox.Checked, off = offBox.Checked;
+            go.Enabled = false; status.ForeColor = Color.DimGray; status.Text = "连线中…";
+
+            Thread t = new Thread(delegate ()
+            {
+                TcpClient tcp = new TcpClient();
+                try
+                {
+                    IAsyncResult ar = tcp.BeginConnect(host, port, null, null);
+                    if (!ar.AsyncWaitHandle.WaitOne(8000)) throw new IOException("连线逾时（主机未开机、防火墙或路由器未开放埠 " + port + "）");
+                    tcp.EndConnect(ar);
+                    tcp.NoDelay = true;
+                    tcp.ReceiveTimeout = 20000; tcp.SendTimeout = 20000;
+                    SecureChannel ch = SecureChannel.ClientHandshake(tcp, password);
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        Channel = ch; Address = a; Quality = Qualities[qi];
+                        Privacy = priv; OffOnExit = off;
+                        ClientSettings.Save(a, qi, priv, off);
+                        ClientSettings.SaveHosts(hosts);   // 连线成功才记住新的电脑/名称
+                        DialogResult = DialogResult.OK;
+                        Close();
+                    });
+                }
+                catch (Exception ex)
+                {
+                    tcp.Close();
+                    string msg = ex is SocketException ? "无法连线: " + ex.Message : ex.Message;
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        go.Enabled = true; status.ForeColor = Color.Firebrick; status.Text = msg;
+                    });
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+    }
+
+    class ViewControl : Control
+    {
+        public ViewControl()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.Selectable | ControlStyles.Opaque, true);
+            BackColor = Color.Black;
+        }
+    }
+
+    class ViewerForm : Form, IMessageFilter
+    {
+        readonly SecureChannel ch;
+        readonly ViewControl view = new ViewControl();
+        readonly ToolStrip bar = new ToolStrip();
+        readonly object fbLock = new object();
+        Bitmap fb;
+        Bitmap disp;                // 已縮放成視窗大小的畫面：只有變動的區域重新縮放，重畫時直接貼上
+        Rectangle dirty;            // 要重畫的區域（視窗座標）
+        bool dirtyAll;
+        int remoteW, remoteH;
+
+        // 遠端游標：形狀由遠端傳來，本機系統畫，移動零延遲
+        Bitmap curBmp;
+        Point curHot;
+        bool cursorVisible = true;
+        IntPtr curHandle, blankHandle;
+        float curScale = -1;
+        volatile bool closing;
+        int invalidatePending;
+        int frames;
+        long lastBytes;
+        readonly HashSet<int> downKeys = new HashSet<int>();
+        readonly System.Windows.Forms.Timer statTimer = new System.Windows.Forms.Timer();
+        readonly string addr;
+        bool fullscreen;
+        FormWindowState prevState;
+
+        int quality;
+        bool privacy, offOnExit;
+        readonly ToolStripButton privacyBtn = new ToolStripButton();
+
+        void SendSettings()
+        {
+            Send(Msg.Build(Proto.Settings, delegate (BinaryWriter w) { w.Write(quality); w.Write(privacy); w.Write(offOnExit); }));
+        }
+
+        // ---- 麥克風：把這台的麥克風聲音即時送到遠端（遠端需安裝 VB-Audio Virtual Cable） ----
+        readonly ToolStripButton micBtn = new ToolStripButton();
+        MicCapture micCapture;
+
+        void UpdateMicButton()
+        {
+            micBtn.Checked = micCapture != null;
+            micBtn.Text = micCapture != null ? "麥克風：開（傳到遠端）" : "麥克風：關";
+        }
+
+        void StartMic()
+        {
+            MicCapture c = new MicCapture(delegate (byte[] pcm)
+            {
+                if (!closing) Send(Msg.Build(Proto.MicData, delegate (BinaryWriter w) { w.Write(pcm); }));
+            });
+            string err = c.Start();
+            if (err != null) { MessageBox.Show(this, err, "麥克風", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            micCapture = c;
+            UpdateMicButton();
+        }
+
+        void StopMic(bool notifyRemote)
+        {
+            MicCapture c = micCapture;
+            micCapture = null;
+            if (c != null)
+            {
+                c.Stop();
+                if (notifyRemote && !closing) Send(new byte[] { Proto.MicStop });
+            }
+            if (!closing) UpdateMicButton();
+        }
+
+        void UpdatePrivacyButton()
+        {
+            privacyBtn.Checked = privacy;
+            privacyBtn.Text = privacy ? "隐私模式：开（对方黑屏）" : "隐私模式：关";
+        }
+
+        public ViewerForm(SecureChannel ch, string addr, int quality, bool privacy, bool offOnExit)
+        {
+            this.ch = ch; this.addr = addr;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            this.quality = quality; this.privacy = privacy; this.offOnExit = offOnExit;
+            Text = "远端桌面 - " + addr;
+            StartPosition = FormStartPosition.CenterScreen;
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            Size = new Size(wa.Width * 4 / 5, wa.Height * 4 / 5);
+            KeyPreview = false;
+
+            view.Dock = DockStyle.Fill;
+            view.ImeMode = ImeMode.Disable;   // 本機輸入法不介入，改由遠端的注音輸入法處理
+            ImeMode = ImeMode.Disable;
+            view.Paint += OnViewPaint;
+            view.MouseMove += delegate (object s, MouseEventArgs e)
+            {
+                if (fullscreen && e.Y <= 1) ShowMiniBar();   // 全屏時滑鼠碰到最上緣：滑出小工具條
+                SendMouse(Proto.MouseMove, e, 0, false);
+            };
+            view.MouseDown += delegate (object s, MouseEventArgs e) { view.Focus(); SendButton(e, true); };
+            view.MouseUp += delegate (object s, MouseEventArgs e) { SendButton(e, false); };
+            view.MouseWheel += delegate (object s, MouseEventArgs e) { Send(Msg.Build(Proto.MouseWheel, delegate (BinaryWriter w) { w.Write(e.Delta); w.Write(false); })); };
+            view.Resize += delegate
+            {
+                view.Invalidate();
+                Rectangle d = DestRect();
+                if (curBmp != null && d.Width > 0 && Math.Abs((float)d.Width / remoteW - curScale) > 0.01f) ApplyCursor();
+            };
+
+            bar.GripStyle = ToolStripGripStyle.Hidden;
+            AddButton("全屏 (Ctrl+Alt+F)", ToggleFullscreen);
+            bar.Items.Add(new ToolStripSeparator());
+            AddButton("剪贴簿 → 远端", delegate
+            {
+                string t = Clipboard.ContainsText() ? Clipboard.GetText() : "";
+                Send(Msg.Build(Proto.ClipSet, delegate (BinaryWriter w) { w.Write(t); }));
+            });
+            AddButton("远端剪贴簿 → 本机", delegate { Send(new byte[] { Proto.ClipGet }); });
+            bar.Items.Add(new ToolStripSeparator());
+            AddButton("Win 键", delegate { SendKey(0x5B, true, true); SendKey(0x5B, false, true); });
+            AddButton("Ctrl+Shift+Esc", delegate
+            {
+                SendKey(0x11, true, false); SendKey(0x10, true, false); SendKey(0x1B, true, false);
+                SendKey(0x1B, false, false); SendKey(0x10, false, false); SendKey(0x11, false, false);
+            });
+            bar.Items.Add(new ToolStripSeparator());
+            ToolStripComboBox q = new ToolStripComboBox();
+            q.DropDownStyle = ComboBoxStyle.DropDownList;
+            q.Items.AddRange(new object[] { "画质: 高", "画质: 中", "画质: 低" });
+            q.SelectedIndex = quality >= 80 ? 0 : quality >= 60 ? 1 : 2;
+            q.SelectedIndexChanged += delegate
+            {
+                this.quality = q.SelectedIndex == 0 ? 80 : q.SelectedIndex == 1 ? 60 : 40;
+                SendSettings();
+                view.Focus();
+            };
+            bar.Items.Add(q);
+            bar.Items.Add(new ToolStripSeparator());
+            UpdatePrivacyButton();
+            privacyBtn.Click += delegate
+            {
+                this.privacy = !this.privacy;
+                UpdatePrivacyButton();
+                SendSettings();
+                view.Focus();
+            };
+            bar.Items.Add(privacyBtn);
+            bar.Items.Add(new ToolStripSeparator());
+            UpdateMicButton();
+            micBtn.Click += delegate
+            {
+                if (micCapture == null) StartMic(); else StopMic(true);
+                view.Focus();
+            };
+            bar.Items.Add(micBtn);
+            bar.Items.Add(new ToolStripSeparator());
+
+            // ---- 檔案傳輸 ----
+            ToolStripDropDownButton fileMenu = new ToolStripDropDownButton("檔案傳輸");
+            fileMenu.DropDownItems.Add("傳送檔案到遠端…", null, delegate
+            {
+                using (OpenFileDialog d = new OpenFileDialog())
+                {
+                    d.Multiselect = true; d.Title = "選擇要傳到遠端的檔案";
+                    if (d.ShowDialog(this) == DialogResult.OK) StartUpload(d.FileNames);
+                }
+                view.Focus();
+            });
+            fileMenu.DropDownItems.Add("傳送資料夾到遠端…", null, delegate
+            {
+                using (FolderBrowserDialog d = new FolderBrowserDialog())
+                {
+                    d.Description = "選擇要傳到遠端的資料夾";
+                    if (d.ShowDialog(this) == DialogResult.OK) StartUpload(new string[] { d.SelectedPath });
+                }
+                view.Focus();
+            });
+            fileMenu.DropDownItems.Add(new ToolStripSeparator());
+            fileMenu.DropDownItems.Add("下載遠端檔案（先在遠端選取檔案按 Ctrl+C）", null, delegate
+            {
+                if (downRecv != null) { MessageBox.Show(this, "已經有一個下載正在進行", "檔案傳輸"); return; }
+                Send(new byte[] { FileMsg.DownloadRequest });
+                view.Focus();
+            });
+            fileMenu.DropDownItems.Add("開啟本機的下載資料夾", null, delegate
+            {
+                Directory.CreateDirectory(LocalInbox);
+                FileMsg.OpenFolder(LocalInbox);
+            });
+            bar.Items.Add(fileMenu);
+            AddButton("断开", delegate { Close(); });
+
+            xferCancel.Text = "取消傳輸";
+            xferCancel.Alignment = ToolStripItemAlignment.Right;
+            xferCancel.Click += delegate { CancelTransfers(); view.Focus(); };
+            xferBar.Alignment = ToolStripItemAlignment.Right;
+            xferBar.Size = new Size(120, 16);
+            xferLabel.Alignment = ToolStripItemAlignment.Right;
+            xferCancel.Visible = xferBar.Visible = false;
+            bar.Items.Add(xferCancel);
+            bar.Items.Add(xferBar);
+            bar.Items.Add(xferLabel);
+            xferTimer.Interval = 300;
+            xferTimer.Tick += delegate { UpdateTransferUi(); };
+
+            view.AllowDrop = true;
+            view.DragEnter += delegate (object s, DragEventArgs e)
+            {
+                e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+            };
+            view.DragDrop += delegate (object s, DragEventArgs e)
+            {
+                string[] paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (paths != null) StartUpload(paths);
+            };
+
+            Controls.Add(view);
+            Controls.Add(bar);
+            BuildMiniBar();
+            Controls.Add(miniBar);
+            miniBar.BringToFront();
+
+            statTimer.Interval = 1000;
+            statTimer.Tick += delegate
+            {
+                long b = ch.BytesReceived;
+                if (fullscreen && (upSender != null || downRecv != null)) { frames = 0; lastBytes = b; return; }
+                Text = string.Format("远端桌面 - {0}   {1} fps   {2} KB/s", addr, frames, (b - lastBytes) / 1024);
+                frames = 0; lastBytes = b;
+            };
+
+            Load += delegate
+            {
+                Application.AddMessageFilter(this);
+                InstallKeyboardHook();
+                DisableIme(Handle); DisableIme(view.Handle);
+                Thread ks = new Thread(InputSendLoop);
+                ks.IsBackground = true;
+                ks.Start();
+                SendSettings();
+                Thread rx = new Thread(ReceiveLoop);
+                rx.IsBackground = true;
+                rx.Start();
+                statTimer.Start();
+                view.Focus();
+            };
+            Deactivate += delegate { ReleaseKeys(); ReleaseButtons(); };
+            view.MouseCaptureChanged += delegate { if (!view.Capture) ReleaseButtons(); };
+            FormClosed += delegate
+            {
+                closing = true;
+                statTimer.Stop();
+                xferTimer.Stop();
+                FileSender us = upSender;
+                if (us != null) us.Cancel();
+                lock (xferLock) { if (downRecv != null) downRecv.Abort(); downRecv = null; }
+                Application.RemoveMessageFilter(this);
+                UninstallKeyboardHook();
+                StopMic(false);
+                outQueue.CompleteAdding();
+                ch.Dispose();
+                lock (fbLock) { if (fb != null) fb.Dispose(); fb = null; }
+            };
+        }
+
+        // ---- 檔案傳輸 ----
+        volatile FileSender upSender;
+        volatile FileReceiver downRecv;
+        readonly object xferLock = new object();
+        readonly ToolStripLabel xferLabel = new ToolStripLabel();
+        readonly ToolStripProgressBar xferBar = new ToolStripProgressBar();
+        readonly ToolStripButton xferCancel = new ToolStripButton();
+        readonly System.Windows.Forms.Timer xferTimer = new System.Windows.Forms.Timer();
+
+        static string LocalInbox
+        {
+            get { return System.IO.Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE"), "Downloads", "RemoteControl"); }
+        }
+
+        void UiAsync(MethodInvoker a)
+        {
+            if (closing) return;
+            try { BeginInvoke(a); } catch { }
+        }
+
+        void StartUpload(IEnumerable<string> paths)
+        {
+            if (upSender != null) { MessageBox.Show(this, "已經有一個上傳正在進行", "檔案傳輸"); return; }
+            List<KeyValuePair<string, string>> files;
+            try { files = FileMsg.Expand(paths); }
+            catch (Exception ex) { MessageBox.Show(this, "讀取檔案失敗：" + ex.Message, "檔案傳輸"); return; }
+            if (files.Count == 0) { MessageBox.Show(this, "沒有可以傳送的檔案（資料夾是空的？）", "檔案傳輸"); return; }
+
+            FileSender s = new FileSender(ch, files);
+            s.Finished = delegate (FileSender x)
+            {
+                UiAsync(delegate
+                {
+                    upSender = null;
+                    if (x.Error == null)
+                        ShowTransferResult("✔ 已傳送 " + x.FileCount + " 個檔案到遠端桌面的「遠端傳來的檔案」");
+                    else
+                    {
+                        ShowTransferResult("上傳已中止");
+                        if (x.Error != "已取消") MessageBox.Show(this, "上傳中止：" + x.Error, "檔案傳輸");
+                    }
+                });
+            };
+            upSender = s;
+            s.Start();
+            xferTimer.Start();
+            UpdateTransferUi();
+        }
+
+        void CancelTransfers()
+        {
+            FileSender u = upSender;
+            if (u != null) u.Cancel();
+            lock (xferLock)
+            {
+                if (downRecv != null)
+                {
+                    downRecv.Fail("已取消");
+                    downRecv = null;
+                    ShowTransferResult("下載已取消");
+                }
+            }
+        }
+
+        // 在接收執行緒呼叫
+        void HandleFileMessage(byte[] m)
+        {
+            switch (m[0])
+            {
+                case FileMsg.Ack:
+                    { FileSender s = upSender; if (s != null) s.OnAck(); return; }
+                case FileMsg.Saved:
+                    { FileSender s = upSender; if (s != null) s.OnSaved(Msg.Reader(m).ReadString()); return; }
+                case FileMsg.Fail:
+                    { FileSender s = upSender; if (s != null) s.OnFail(Msg.Reader(m).ReadString()); return; }
+                case FileMsg.DownloadStart:
+                    {
+                        BinaryReader r = Msg.Reader(m);
+                        FileReceiver d = new FileReceiver(ch, LocalInbox);
+                        d.ExpectedCount = r.ReadInt32();
+                        d.Total = r.ReadInt64();
+                        lock (xferLock) downRecv = d;
+                        UiAsync(delegate { xferTimer.Start(); UpdateTransferUi(); });
+                        return;
+                    }
+            }
+
+            // Begin / Data / End / Done / Cancel：下載中的資料
+            FileReceiver dr;
+            bool finished;
+            lock (xferLock)
+            {
+                dr = downRecv;
+                if (dr == null)
+                {
+                    if (m[0] == FileMsg.Cancel)
+                    {
+                        string reason = Msg.Reader(m).ReadString();
+                        UiAsync(delegate { MessageBox.Show(this, reason, "下載遠端檔案"); });
+                    }
+                    return;
+                }
+                finished = dr.Handle(m);
+                if (finished) downRecv = null;
+            }
+            if (!finished) return;
+            UiAsync(delegate
+            {
+                if (dr.Error == null)
+                {
+                    ShowTransferResult("✔ 已下載 " + dr.Files + " 個檔案到「下載\\RemoteControl」");
+                    FileMsg.OpenFolder(dr.BaseDir);
+                }
+                else
+                {
+                    ShowTransferResult("下載已中止");
+                    if (dr.Error != "已取消") MessageBox.Show(this, "下載中止：" + dr.Error, "檔案傳輸");
+                }
+            });
+        }
+
+        void ShowTransferResult(string text)
+        {
+            xferLabel.Text = text;
+            UpdateTransferUi();
+        }
+
+        static string FormatSize(long b)
+        {
+            if (b >= 1L << 30) return (b / (double)(1L << 30)).ToString("0.00") + " GB";
+            if (b >= 1L << 20) return (b / (double)(1L << 20)).ToString("0.0") + " MB";
+            return (b / 1024.0).ToString("0") + " KB";
+        }
+
+        static int Pct(long done, long total)
+        {
+            return total > 0 ? (int)Math.Min(100, done * 100 / total) : 100;
+        }
+
+        void UpdateTransferUi()
+        {
+            FileSender u = upSender;
+            FileReceiver d = downRecv;
+            bool active = u != null || d != null;
+            xferBar.Visible = xferCancel.Visible = active;
+            if (!active) { xferTimer.Stop(); return; }
+
+            // 上傳與下載可以同時進行：文字分別顯示，進度條顯示合計
+            long allDone = 0, allTotal = 0;
+            List<string> parts = new List<string>();
+            if (u != null)
+            {
+                long done = Interlocked.Read(ref u.Sent), total = u.Total;
+                parts.Add("↑上傳 " + u.FileIndex + "/" + u.FileCount + " 檔  " + FormatSize(done) + " / " + FormatSize(total) + " (" + Pct(done, total) + "%)");
+                allDone += done; allTotal += total;
+            }
+            if (d != null)
+            {
+                long done = d.Received, total = d.Total;
+                parts.Add("↓下載 " + Math.Min(d.Files + 1, d.ExpectedCount) + "/" + d.ExpectedCount + " 檔  " + FormatSize(done) + " / " + FormatSize(total) + " (" + Pct(done, total) + "%)");
+                allDone += done; allTotal += total;
+            }
+            xferBar.Value = Pct(allDone, allTotal);
+            xferLabel.Text = string.Join("    ", parts.ToArray());
+            if (fullscreen) Text = xferLabel.Text;   // 全屏時工具列隱藏，至少在工作列標題看得到
+        }
+
+        void AddButton(string text, EventHandler click)
+        {
+            ToolStripButton b = new ToolStripButton(text);
+            b.Click += delegate (object s, EventArgs e) { click(s, e); view.Focus(); };
+            bar.Items.Add(b);
+        }
+
+        void Send(byte[] m)
+        {
+            if (closing) return;
+            try { outQueue.Add(m); } catch { }
+        }
+
+        Rectangle DestRect()
+        {
+            Size c = view.ClientSize;
+            if (remoteW <= 0 || remoteH <= 0 || c.Width <= 0 || c.Height <= 0) return Rectangle.Empty;
+            double s = Math.Min((double)c.Width / remoteW, (double)c.Height / remoteH);
+            int w = (int)(remoteW * s), h = (int)(remoteH * s);
+            return new Rectangle((c.Width - w) / 2, (c.Height - h) / 2, w, h);
+        }
+
+        bool MapPoint(Point p, out int x, out int y)
+        {
+            Rectangle d = DestRect();
+            x = y = 0;
+            if (d.Width <= 0) return false;
+            x = (int)((long)(p.X - d.X) * remoteW / d.Width);
+            y = (int)((long)(p.Y - d.Y) * remoteH / d.Height);
+            x = Math.Max(0, Math.Min(remoteW - 1, x));
+            y = Math.Max(0, Math.Min(remoteH - 1, y));
+            return true;
+        }
+
+        // 滑鼠移動合併：佇列裡最多只有一個「移動」記號，送出時取最新位置，網路忙時不會越積越多
+        static readonly byte[] MoveMarker = new byte[0];
+        byte[] latestMove;
+        int movePending;
+        int lastX, lastY;
+        readonly HashSet<byte> pressedButtons = new HashSet<byte>();
+
+        void SendMouse(byte type, MouseEventArgs e, byte button, bool down)
+        {
+            int x, y;
+            if (!MapPoint(e.Location, out x, out y)) return;
+            lastX = x; lastY = y;
+            if (type == Proto.MouseMove)
+            {
+                Interlocked.Exchange(ref latestMove, Msg.Build(type, delegate (BinaryWriter w) { w.Write(x); w.Write(y); }));
+                if (Interlocked.Exchange(ref movePending, 1) == 0) Send(MoveMarker);
+            }
+            else
+            {
+                if (down) pressedButtons.Add(button); else pressedButtons.Remove(button);
+                Send(Msg.Build(type, delegate (BinaryWriter w) { w.Write(button); w.Write(down); w.Write(x); w.Write(y); }));
+            }
+        }
+
+        // 視窗失去焦點或滑鼠擷取時，把還按著的按鍵放開，避免遠端一直以為左鍵按著
+        void ReleaseButtons()
+        {
+            foreach (byte b in pressedButtons)
+            {
+                byte bb = b; int x = lastX, y = lastY;
+                Send(Msg.Build(Proto.MouseButton, delegate (BinaryWriter w) { w.Write(bb); w.Write(false); w.Write(x); w.Write(y); }));
+            }
+            pressedButtons.Clear();
+        }
+
+        void SendButton(MouseEventArgs e, bool down)
+        {
+            byte b;
+            switch (e.Button)
+            {
+                case MouseButtons.Left: b = 0; break;
+                case MouseButtons.Right: b = 1; break;
+                case MouseButtons.Middle: b = 2; break;
+                case MouseButtons.XButton1: b = 3; break;
+                case MouseButtons.XButton2: b = 4; break;
+                default: return;
+            }
+            SendMouse(Proto.MouseButton, e, b, down);
+        }
+
+        void SendKey(int vk, bool down, bool ext)
+        {
+            Send(Msg.Build(Proto.Key, delegate (BinaryWriter w) { w.Write((ushort)vk); w.Write(down); w.Write(ext); }));
+        }
+
+        void ReleaseKeys()
+        {
+            foreach (int k in downKeys) SendKey(k & 0xFFFF, false, (k & 0x10000) != 0);
+            downKeys.Clear();
+        }
+
+        // ---- 鍵盤：低階攔截 ----
+        // 視窗在前景時，用 WH_KEYBOARD_LL 在 Windows 與輸入法處理之前攔下所有按鍵（含 Win、PrtSc、Alt+Tab、
+        // Win+Shift+S），原封不動送到遠端，本機不處理。這樣遠端的注音輸入法、截圖快捷鍵都能正常使用。
+        delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr mod, uint thread);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
+        [DllImport("imm32.dll")] static extern IntPtr ImmAssociateContext(IntPtr hwnd, IntPtr himc);
+
+        HookProc kbProc;
+        IntPtr kbHook;
+        readonly System.Collections.Concurrent.BlockingCollection<byte[]> outQueue = new System.Collections.Concurrent.BlockingCollection<byte[]>();
+
+        static void DisableIme(IntPtr hwnd)
+        {
+            try { ImmAssociateContext(hwnd, IntPtr.Zero); } catch { }
+        }
+
+        void InstallKeyboardHook()
+        {
+            kbProc = KeyboardHook;
+            kbHook = SetWindowsHookEx(13, kbProc, GetModuleHandle(null), 0);
+        }
+
+        void UninstallKeyboardHook()
+        {
+            if (kbHook != IntPtr.Zero) UnhookWindowsHookEx(kbHook);
+            kbHook = IntPtr.Zero;
+        }
+
+        bool CapturingKeyboard()
+        {
+            return !closing && GetForegroundWindow() == Handle && !bar.ContainsFocus;
+        }
+
+        IntPtr KeyboardHook(int code, IntPtr w, IntPtr l)
+        {
+            if (code >= 0 && CapturingKeyboard())
+            {
+                int vk = Marshal.ReadInt32(l, 0);
+                int flags = Marshal.ReadInt32(l, 8);
+                if ((flags & 0x10) == 0)   // 忽略程式模擬的按鍵
+                {
+                    OnLocalKey(vk, (flags & 0x80) == 0, (flags & 0x01) != 0);
+                    return new IntPtr(1);  // 本機不處理
+                }
+            }
+            return CallNextHookEx(kbHook, code, w, l);
+        }
+
+        bool IsDown(params int[] vks)
+        {
+            foreach (int v in vks)
+                if (downKeys.Contains(v) || downKeys.Contains(v | 0x10000)) return true;
+            return false;
+        }
+
+        void OnLocalKey(int vk, bool down, bool ext)
+        {
+            // 本機快捷鍵 Ctrl+Alt+F：切換全屏（不送到遠端）
+            if (down && vk == (int)Keys.F && IsDown(0x11, 0xA2, 0xA3) && IsDown(0x12, 0xA4, 0xA5))
+            {
+                BeginInvoke((MethodInvoker)delegate { ToggleFullscreen(null, EventArgs.Empty); });
+                return;
+            }
+            int id = vk | (ext ? 0x10000 : 0);
+            if (down) downKeys.Add(id); else downKeys.Remove(id);
+            SendKey(vk, down, ext);
+        }
+
+        // 所有輸入訊息經由佇列在背景送出：避免網路忙碌（例如正在傳檔）時卡住介面或鍵盤攔截
+        void InputSendLoop()
+        {
+            try
+            {
+                foreach (byte[] m0 in outQueue.GetConsumingEnumerable())
+                {
+                    if (closing) break;
+                    byte[] m = m0;
+                    if (m == MoveMarker)
+                    {
+                        Interlocked.Exchange(ref movePending, 0);
+                        m = Interlocked.Exchange(ref latestMove, null);
+                        if (m == null) continue;
+                    }
+                    try { ch.Send(m); } catch { }
+                }
+            }
+            catch { }
+        }
+
+        // 備援：若低階攔截安裝失敗，改用視窗訊息
+        public bool PreFilterMessage(ref Message m)
+        {
+            const int WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105;
+            if (m.Msg != WM_KEYDOWN && m.Msg != WM_KEYUP && m.Msg != WM_SYSKEYDOWN && m.Msg != WM_SYSKEYUP) return false;
+            if (kbHook != IntPtr.Zero) return false;
+            if (Form.ActiveForm != this) return false;
+            if (bar.Focused || (bar.Items.Count > 0 && bar.ContainsFocus)) return false;
+
+            int vk = (int)m.WParam.ToInt64() & 0xFF;
+            bool down = m.Msg == WM_KEYDOWN || m.Msg == WM_SYSKEYDOWN;
+            bool ext = ((m.LParam.ToInt64() >> 24) & 1) != 0;
+
+            // 本机快捷键 Ctrl+Alt+F：切换全屏
+            if (down && vk == (int)Keys.F && (ModifierKeys & (Keys.Control | Keys.Alt)) == (Keys.Control | Keys.Alt))
+            {
+                ToggleFullscreen(null, EventArgs.Empty);
+                return true;
+            }
+
+            int id = vk | (ext ? 0x10000 : 0);
+            if (down) downKeys.Add(id); else downKeys.Remove(id);
+            SendKey(vk, down, ext);
+            return true;
+        }
+
+        // ---- 全屏小工具條：滑鼠移到螢幕最上緣時滑出，離開後自動收起 ----
+        readonly FlowLayoutPanel miniBar = new FlowLayoutPanel();
+        readonly System.Windows.Forms.Timer miniTimer = new System.Windows.Forms.Timer();
+        bool miniWanted;
+        DateTime miniLastInside;
+
+        void BuildMiniBar()
+        {
+            miniBar.AutoSize = true;
+            miniBar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            miniBar.WrapContents = false;
+            miniBar.BackColor = Color.FromArgb(45, 45, 48);
+            miniBar.Padding = new Padding(8, 4, 8, 6);
+            miniBar.Visible = false;
+
+            Label l = new Label();
+            l.Text = addr;
+            l.ForeColor = Color.Gainsboro;
+            l.AutoSize = true;
+            l.Anchor = AnchorStyles.Left;
+            l.Margin = new Padding(4, 0, 12, 0);
+            miniBar.Controls.Add(l);
+            miniBar.Controls.Add(MiniButton("退出全屏", delegate { ToggleFullscreen(null, EventArgs.Empty); }));
+            miniBar.Controls.Add(MiniButton("断开", delegate { Close(); }));
+
+            miniTimer.Interval = 15;
+            miniTimer.Tick += delegate { MiniTick(); };
+        }
+
+        Button MiniButton(string text, EventHandler click)
+        {
+            Button b = new Button();
+            b.Text = text;
+            b.AutoSize = true;
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderColor = Color.FromArgb(100, 100, 104);
+            b.BackColor = Color.FromArgb(62, 62, 66);
+            b.ForeColor = Color.White;
+            b.Margin = new Padding(4);
+            b.Padding = new Padding(8, 0, 8, 0);
+            b.TabStop = false;
+            b.Cursor = Cursors.Hand;
+            b.Click += click;
+            return b;
+        }
+
+        void ShowMiniBar()
+        {
+            if (!fullscreen) return;
+            miniWanted = true;
+            miniLastInside = DateTime.Now;
+            if (!miniBar.Visible)
+            {
+                miniBar.Size = miniBar.PreferredSize;
+                miniBar.Left = (ClientSize.Width - miniBar.Width) / 2;
+                miniBar.Top = -miniBar.Height;
+                miniBar.Visible = true;
+                miniBar.BringToFront();
+            }
+            miniTimer.Start();
+        }
+
+        void HideMiniBarNow()
+        {
+            miniWanted = false;
+            miniTimer.Stop();
+            miniBar.Visible = false;
+        }
+
+        void MiniTick()
+        {
+            if (!fullscreen) { HideMiniBarNow(); return; }
+            // 滑鼠在工具條附近就保持顯示；離開 0.7 秒後收起
+            Rectangle near = RectangleToScreen(new Rectangle(miniBar.Left - 40, 0, miniBar.Width + 80, miniBar.Height + 30));
+            if (near.Contains(Cursor.Position)) miniLastInside = DateTime.Now;
+            else if ((DateTime.Now - miniLastInside).TotalMilliseconds > 700) miniWanted = false;
+
+            int target = miniWanted ? 0 : -miniBar.Height;
+            int step = Math.Max(2, miniBar.Height / 5);
+            if (miniBar.Top < target) miniBar.Top = Math.Min(target, miniBar.Top + step);
+            else if (miniBar.Top > target) miniBar.Top = Math.Max(target, miniBar.Top - step);
+            else if (!miniWanted) HideMiniBarNow();
+        }
+
+        void ToggleFullscreen(object s, EventArgs e)
+        {
+            fullscreen = !fullscreen;
+            if (!fullscreen) HideMiniBarNow();
+            if (fullscreen)
+            {
+                prevState = WindowState;
+                bar.Visible = false;
+                FormBorderStyle = FormBorderStyle.None;
+                WindowState = FormWindowState.Normal;
+                Bounds = Screen.FromControl(this).Bounds;
+            }
+            else
+            {
+                FormBorderStyle = FormBorderStyle.Sizable;
+                bar.Visible = true;
+                Rectangle wa = Screen.FromControl(this).WorkingArea;
+                Bounds = new Rectangle(wa.X + wa.Width / 10, wa.Y + wa.Height / 10, wa.Width * 4 / 5, wa.Height * 4 / 5);
+                WindowState = prevState;
+            }
+            view.Focus();
+        }
+
+        void OnViewPaint(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            lock (fbLock)
+            {
+                Rectangle d = DestRect();
+                if (fb == null || d.Width <= 0)
+                {
+                    g.Clear(Color.Black);
+                    TextRenderer.DrawText(g, "等待画面…", Font, view.ClientRectangle, Color.Gray,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                    return;
+                }
+                using (Brush b = new SolidBrush(Color.Black))
+                {
+                    g.FillRectangle(b, 0, 0, view.Width, d.Y);
+                    g.FillRectangle(b, 0, d.Bottom, view.Width, view.Height - d.Bottom);
+                    g.FillRectangle(b, 0, d.Y, d.X, d.Height);
+                    g.FillRectangle(b, d.Right, d.Y, view.Width - d.Right, d.Height);
+                }
+                if (disp == null || disp.Width != d.Width || disp.Height != d.Height)
+                {
+                    // 視窗大小改變：整張重新縮放一次
+                    if (disp != null) disp.Dispose();
+                    disp = new Bitmap(d.Width, d.Height, PixelFormat.Format32bppPArgb);
+                    using (Graphics dg = Graphics.FromImage(disp))
+                        ScaleInto(dg, new Rectangle(0, 0, remoteW, remoteH));
+                }
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.DrawImage(disp, d.X, d.Y, d.Width, d.Height);
+            }
+        }
+
+        static readonly ImageAttributes edgeClamp = MakeEdgeClamp();
+        static ImageAttributes MakeEdgeClamp()
+        {
+            ImageAttributes a = new ImageAttributes();
+            a.SetWrapMode(WrapMode.TileFlipXY);   // 縮放時邊緣不要混到灰色
+            return a;
+        }
+
+        /// <summary>把 fb 上的一塊區域（遠端座標）縮放畫到 disp；回傳 disp 上被更新的範圍。須持有 fbLock。</summary>
+        Rectangle ScaleInto(Graphics dg, Rectangle sr)
+        {
+            dg.CompositingMode = CompositingMode.SourceCopy;
+            if (disp.Width == remoteW && disp.Height == remoteH)
+            {
+                dg.InterpolationMode = InterpolationMode.NearestNeighbor;
+                dg.DrawImage(fb, sr, sr, GraphicsUnit.Pixel);
+                return sr;
+            }
+            double sx = (double)disp.Width / remoteW, sy = (double)disp.Height / remoteH;
+            Rectangle inner = Rectangle.FromLTRB((int)Math.Floor(sr.Left * sx), (int)Math.Floor(sr.Top * sy),
+                (int)Math.Ceiling(sr.Right * sx), (int)Math.Ceiling(sr.Bottom * sy));
+            inner.Intersect(new Rectangle(0, 0, disp.Width, disp.Height));
+            // 多取幾個像素當縮放的參考，但只寫入變動的範圍，接縫才不會有痕跡
+            Rectangle src = Rectangle.Inflate(sr, 3, 3);
+            src.Intersect(new Rectangle(0, 0, remoteW, remoteH));
+            RectangleF dst = new RectangleF((float)(src.X * sx), (float)(src.Y * sy), (float)(src.Width * sx), (float)(src.Height * sy));
+            dg.SetClip(inner);
+            dg.InterpolationMode = InterpolationMode.Bilinear;
+            dg.PixelOffsetMode = PixelOffsetMode.Half;
+            dg.DrawImage(fb, Rectangle.Round(dst), src.X, src.Y, src.Width, src.Height, GraphicsUnit.Pixel, edgeClamp);
+            dg.ResetClip();
+            return inner;
+        }
+
+        // ---- 遠端游標 ----
+        void ApplyCursor()
+        {
+            if (closing) return;
+            if (!cursorVisible || curBmp == null)
+            {
+                if (blankHandle == IntPtr.Zero)
+                    using (Bitmap b = new Bitmap(1, 1, PixelFormat.Format32bppArgb)) blankHandle = CursorMaker.Create(b, 0, 0);
+                if (!cursorVisible && blankHandle != IntPtr.Zero) view.Cursor = new Cursor(blankHandle);
+                else view.Cursor = Cursors.Default;
+                return;
+            }
+            Rectangle d = DestRect();
+            float s = d.Width > 0 && remoteW > 0 ? (float)d.Width / remoteW : 1f;
+            int w = Math.Max(1, (int)Math.Round(curBmp.Width * s)), h = Math.Max(1, (int)Math.Round(curBmp.Height * s));
+            IntPtr nc;
+            using (Bitmap b = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+            {
+                using (Graphics g = Graphics.FromImage(b))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(curBmp, 0, 0, w, h);
+                }
+                nc = CursorMaker.Create(b, (int)Math.Round(curHot.X * s), (int)Math.Round(curHot.Y * s));
+            }
+            if (nc == IntPtr.Zero) return;
+            view.Cursor = new Cursor(nc);
+            if (curHandle != IntPtr.Zero) CursorMaker.DestroyIcon(curHandle);
+            curHandle = nc;
+            curScale = s;
+        }
+
+        void ReceiveLoop()
+        {
+            try
+            {
+                while (!closing)
+                {
+                    byte[] m = ch.Receive();
+                    BinaryReader r = Msg.Reader(m);
+                    switch (m[0])
+                    {
+                        case Proto.ScreenInfo:
+                            {
+                                int w = r.ReadInt32(), h = r.ReadInt32();
+                                lock (fbLock)
+                                {
+                                    Bitmap old = fb;
+                                    fb = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                                    if (old != null)
+                                    {
+                                        // 連線中換解析度（網路慢時被控端改送一半）：先放大/縮小舊畫面，不要閃黑
+                                        using (Graphics g = Graphics.FromImage(fb))
+                                        {
+                                            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                                            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                                            g.DrawImage(old, new Rectangle(0, 0, w, h));
+                                        }
+                                        old.Dispose();
+                                    }
+                                    if (disp != null) { disp.Dispose(); disp = null; }
+                                    remoteW = w; remoteH = h;
+                                }
+                                BeginInvoke((MethodInvoker)ApplyCursor);
+                                break;
+                            }
+                        case Proto.Frame:
+                            {
+                                int count = r.ReadInt32();
+                                if (count > 0)
+                                {
+                                    Rectangle[] rs = new Rectangle[count];
+                                    byte[][] data = new byte[count][];
+                                    for (int i = 0; i < count; i++)
+                                    {
+                                        rs[i] = new Rectangle(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+                                        data[i] = r.ReadBytes(r.ReadInt32());
+                                    }
+                                    // 多核心同時解壓縮
+                                    Bitmap[] imgs = new Bitmap[count];
+                                    Parallel.For(0, count, delegate (int i)
+                                    {
+                                        using (MemoryStream ms = new MemoryStream(data[i]))
+                                        using (Image im = Image.FromStream(ms))
+                                        {
+                                            Bitmap b = new Bitmap(im.Width, im.Height, PixelFormat.Format32bppPArgb);
+                                            using (Graphics g = Graphics.FromImage(b))
+                                            {
+                                                g.CompositingMode = CompositingMode.SourceCopy;
+                                                g.DrawImage(im, 0, 0, im.Width, im.Height);
+                                            }
+                                            imgs[i] = b;
+                                        }
+                                    });
+                                    Rectangle changed = Rectangle.Empty;
+                                    lock (fbLock)
+                                    {
+                                        if (fb != null)
+                                        {
+                                            using (Graphics g = Graphics.FromImage(fb))
+                                            {
+                                                g.CompositingMode = CompositingMode.SourceCopy;
+                                                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                                                for (int i = 0; i < count; i++)
+                                                    g.DrawImage(imgs[i], rs[i].X, rs[i].Y, rs[i].Width, rs[i].Height);
+                                            }
+                                            // 只重新縮放有變動的區域
+                                            Rectangle d = DestRect();
+                                            if (disp != null && disp.Width == d.Width && disp.Height == d.Height)
+                                            {
+                                                using (Graphics dg = Graphics.FromImage(disp))
+                                                    for (int i = 0; i < count; i++)
+                                                    {
+                                                        Rectangle u = ScaleInto(dg, rs[i]);
+                                                        u.Offset(d.Location);
+                                                        changed = changed.IsEmpty ? u : Rectangle.Union(changed, u);
+                                                    }
+                                            }
+                                            else changed = new Rectangle(0, 0, int.MaxValue / 2, int.MaxValue / 2);
+                                        }
+                                    }
+                                    foreach (Bitmap b in imgs) if (b != null) b.Dispose();
+                                    Interlocked.Increment(ref frames);
+                                    RequestRepaint(changed);
+                                }
+                                ch.Send(new byte[] { Proto.Ack });
+                                break;
+                            }
+                        case Proto.CursorShape:
+                            {
+                                int hx = r.ReadInt32(), hy = r.ReadInt32();
+                                r.ReadInt32(); r.ReadInt32();
+                                byte[] png = r.ReadBytes(r.ReadInt32());
+                                Bitmap cb;
+                                using (MemoryStream ms = new MemoryStream(png))
+                                using (Image im = Image.FromStream(ms))
+                                    cb = new Bitmap(im);
+                                BeginInvoke((MethodInvoker)delegate
+                                {
+                                    if (curBmp != null) curBmp.Dispose();
+                                    curBmp = cb; curHot = new Point(hx, hy);
+                                    ApplyCursor();
+                                });
+                                break;
+                            }
+                        case Proto.CursorPos:
+                            {
+                                r.ReadInt32(); r.ReadInt32();
+                                bool vis = r.ReadBoolean();
+                                if (vis != cursorVisible)
+                                    BeginInvoke((MethodInvoker)delegate { cursorVisible = vis; ApplyCursor(); });
+                                break;
+                            }
+                        case FileMsg.Begin:
+                        case FileMsg.Data:
+                        case FileMsg.End:
+                        case FileMsg.Done:
+                        case FileMsg.Cancel:
+                        case FileMsg.Ack:
+                        case FileMsg.Saved:
+                        case FileMsg.Fail:
+                        case FileMsg.DownloadStart:
+                            HandleFileMessage(m);
+                            break;
+                        case Proto.MicStatus:
+                            {
+                                bool ok = r.ReadBoolean();
+                                string msg = r.ReadString();
+                                if (!ok)
+                                    BeginInvoke((MethodInvoker)delegate
+                                    {
+                                        StopMic(true);
+                                        MessageBox.Show(this, msg, "遠端麥克風", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                    });
+                                else if (msg.Length > 0)   // 能用，但有提醒（例如無法自動切換預設麥克風）
+                                    BeginInvoke((MethodInvoker)delegate
+                                    {
+                                        MessageBox.Show(this, msg, "遠端麥克風", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                    });
+                                break;
+                            }
+                        case Proto.PrivacyStatus:
+                            {
+                                bool on = r.ReadBoolean();
+                                string msg = r.ReadString();
+                                BeginInvoke((MethodInvoker)delegate
+                                {
+                                    privacy = on;
+                                    UpdatePrivacyButton();
+                                    if (msg.Length > 0) MessageBox.Show(this, msg, "隐私模式");
+                                });
+                                break;
+                            }
+                        case Proto.ClipText:
+                            {
+                                string text = r.ReadString();
+                                BeginInvoke((MethodInvoker)delegate
+                                {
+                                    if (text.Length > 0) { Clipboard.SetText(text); MessageBox.Show(this, "已复制远端剪贴簿（" + text.Length + " 字元）", "剪贴簿"); }
+                                    else MessageBox.Show(this, "远端剪贴簿没有文字", "剪贴簿");
+                                });
+                                break;
+                            }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (closing) return;
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (closing) return;
+                        MessageBox.Show(this, "连线中断: " + ex.Message, "Remote Control");
+                        Close();
+                    });
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>要求重畫 area（視窗座標）；只重畫有變動的部分。</summary>
+        void RequestRepaint(Rectangle area)
+        {
+            lock (fbLock)
+            {
+                if (area.Width >= int.MaxValue / 4) dirtyAll = true;
+                else if (!area.IsEmpty) dirty = dirty.IsEmpty ? area : Rectangle.Union(dirty, area);
+            }
+            if (Interlocked.Exchange(ref invalidatePending, 1) == 1) return;
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    Interlocked.Exchange(ref invalidatePending, 0);
+                    Rectangle a; bool all;
+                    lock (fbLock) { a = dirty; all = dirtyAll; dirty = Rectangle.Empty; dirtyAll = false; }
+                    if (all) view.Invalidate();
+                    else if (!a.IsEmpty) view.Invalidate(Rectangle.Inflate(a, 1, 1));
+                });
+            }
+            catch { }
+        }
+    }
+}

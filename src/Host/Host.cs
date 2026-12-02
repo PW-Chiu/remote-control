@@ -1,0 +1,1371 @@
+﻿// 被控端：背景执行，无视窗。闲置时只开着一个监听埠，有人连上才开始截图。
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace RemoteControl
+{
+    static class HostProgram
+    {
+        public static string Dir = AppDomain.CurrentDomain.BaseDirectory;
+        public static string ConfigPath { get { return Path.Combine(Dir, "host.ini"); } }
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            Dpi.Enable();
+            if (args.Length > 0 && args[0].Equals("--autostart", StringComparison.OrdinalIgnoreCase))
+            {
+                // 安裝程式用：RCHost.exe --autostart on|off
+                string note = Autostart.Set(!(args.Length > 1 && args[1].Equals("off", StringComparison.OrdinalIgnoreCase)));
+                if (note != null) MessageBox.Show(note, "Remote Control", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (args.Length > 0 && args[0].Equals("--restore-display", StringComparison.OrdinalIgnoreCase))
+            {
+                // 解除安裝用：RCHost 若在黑屏中被強制結束，把螢幕顏色、亮度、游標還原
+                Gamma.RestoreAfterCrash();
+                Gamma.FixIfDark();
+                Brightness.RestoreAfterCrash();
+                Native.RestoreCursorsForce();
+                DefaultMic.RestoreAfterCrash();
+                return;
+            }
+            bool setup = args.Length > 0 && args[0].Equals("--setup", StringComparison.OrdinalIgnoreCase);
+            if (setup || !File.Exists(ConfigPath))
+            {
+                Application.EnableVisualStyles();
+                Application.Run(new SetupForm());
+                if (setup) return;
+            }
+
+            bool created;
+            Single = new Mutex(true, "Local\\RemoteControlHost_Single", out created);
+            if (!created)
+            {
+                // 可能是「修改密码后重新启动」，旧的程式正在结束：最多等 5 秒
+                try { if (!Single.WaitOne(5000)) return; }
+                catch (AbandonedMutexException) { }
+            }
+            // 万一上次异常结束时游标还是透明的，先还原
+            Native.RestoreCursorsForce();
+            Brightness.RestoreAfterCrash();
+            Gamma.RestoreAfterCrash();
+            Gamma.FixIfDark();
+            Gamma.StartWatchdog();
+            DefaultMic.RestoreAfterCrash();
+
+            HostConfig cfg;
+            try { cfg = HostConfig.Load(ConfigPath); }
+            catch (Exception ex) { Log.Write("读取设定失败: " + ex.Message); return; }
+
+            HostServer server = new HostServer(cfg);
+            Thread t = new Thread(server.Run);
+            t.IsBackground = true;
+            t.Start();
+
+            // 新式待機的電腦螢幕一關就會待機斷線：請 Windows 不要因閒置關螢幕/睡眠（改用黑屏待命）
+            Native.KeepAwake();
+            Application.EnableVisualStyles();
+            Application.Run(new TrayContext(server, cfg));
+        }
+
+        public static Mutex Single;
+
+        /// <summary>重新启动自己（修改密码后让新设定生效）。须在主执行绪呼叫。</summary>
+        public static void Restart(HostServer server)
+        {
+            server.StopListening();
+            PrivacyOverlay.Hide();
+            try { Single.ReleaseMutex(); } catch { }
+            Process.Start(Application.ExecutablePath);
+            Environment.Exit(0);
+        }
+    }
+
+    static class Log
+    {
+        static readonly object l = new object();
+        public static void Write(string s)
+        {
+            try
+            {
+                lock (l)
+                {
+                    string p = Path.Combine(HostProgram.Dir, "host.log");
+                    if (File.Exists(p) && new FileInfo(p).Length > 1024 * 1024)
+                    {
+                        string old = p + ".old";
+                        if (File.Exists(old)) File.Delete(old);
+                        File.Move(p, old);
+                    }
+                    File.AppendAllText(p, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + s + "\r\n", Encoding.UTF8);
+                }
+            }
+            catch { }
+        }
+    }
+
+    class HostConfig
+    {
+        public int Port = Proto.DefaultPort;
+        public byte[] Salt;
+        public int Iterations = Proto.DefaultIterations;
+        public byte[] Key;
+        // 網頁版（iPad）的連接埠：預設 = Port+1，0 = 關閉
+        public int WebPort = -1;
+        // 網頁版預設只接受 Tailscale 連線（密碼走 Tailscale 的加密通道）；1 = 也接受區域網路
+        public bool WebAllowLan;
+        // 收到的檔案存放位置（可在 host.ini 加 Inbox=路徑 自訂）
+        public string Inbox = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "遠端傳來的檔案");
+
+        public static HostConfig Load(string path)
+        {
+            HostConfig c = new HostConfig();
+            byte[] prot = null;
+            foreach (string raw in File.ReadAllLines(path))
+            {
+                string line = raw.Trim();
+                int eq = line.IndexOf('=');
+                if (line.StartsWith("#") || eq < 0) continue;
+                string k = line.Substring(0, eq).Trim().ToLowerInvariant();
+                string v = line.Substring(eq + 1).Trim();
+                if (k == "port") c.Port = int.Parse(v);
+                else if (k == "salt") c.Salt = Convert.FromBase64String(v);
+                else if (k == "iterations") c.Iterations = int.Parse(v);
+                else if (k == "key") prot = Convert.FromBase64String(v);
+                else if (k == "inbox" && v.Length > 0) c.Inbox = Environment.ExpandEnvironmentVariables(v);
+                else if (k == "webport") c.WebPort = int.Parse(v);
+                else if (k == "weballowlan") c.WebAllowLan = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase);
+            }
+            if (c.Salt == null || c.Salt.Length != 16 || prot == null) throw new InvalidDataException("host.ini 不完整，请执行 RCHost.exe --setup");
+            // 金钥用 Windows DPAPI 加密保存，只有同一个 Windows 帐号能解开
+            c.Key = ProtectedData.Unprotect(prot, c.Salt, DataProtectionScope.CurrentUser);
+            return c;
+        }
+
+        public static void Save(string path, int port, string password)
+        {
+            byte[] salt = Proto.RandomBytes(16);
+            byte[] key = Proto.DeriveKey(password, salt, Proto.DefaultIterations);
+            byte[] prot = ProtectedData.Protect(key, salt, DataProtectionScope.CurrentUser);
+            string text =
+                "# Remote Control 主机设定（金钥已用 DPAPI 加密，修改密码请执行 RCHost.exe --setup）\r\n" +
+                "Port=" + port + "\r\n" +
+                "Salt=" + Convert.ToBase64String(salt) + "\r\n" +
+                "Iterations=" + Proto.DefaultIterations + "\r\n" +
+                "Key=" + Convert.ToBase64String(prot) + "\r\n";
+            File.WriteAllText(path, text, Encoding.UTF8);
+        }
+    }
+
+    class HostServer
+    {
+        readonly HostConfig cfg;
+        readonly object sessLock = new object();
+        HostSession current;
+        readonly Dictionary<string, int> fails = new Dictionary<string, int>();
+        readonly Dictionary<string, DateTime> banned = new Dictionary<string, DateTime>();
+
+        public HostServer(HostConfig cfg) { this.cfg = cfg; }
+
+        TcpListener listener;
+        WebServer web;
+        volatile bool stopping;
+
+        /// <summary>状态改变时呼叫（在背景执行绪）：参数为已连线的 IP，没有连线时为 null。</summary>
+        public Action<string> StatusChanged;
+
+        void Notify(string ip)
+        {
+            Action<string> a = StatusChanged;
+            if (a != null) try { a(ip); } catch { }
+        }
+
+        public bool HasSession { get { lock (sessLock) return current != null; } }
+
+        public void StopListening()
+        {
+            stopping = true;
+            try { if (listener != null) listener.Stop(); } catch { }
+            if (web != null) web.Stop();
+            DisconnectCurrent();
+        }
+
+        /// <summary>从被控端这边断开目前连线（不会关萤幕）。</summary>
+        public void DisconnectCurrent()
+        {
+            HostSession s;
+            lock (sessLock) s = current;
+            if (s != null) { s.StoppedLocally = true; s.Stop(); }
+        }
+
+        public void Run()
+        {
+            while (listener == null && !stopping)
+            {
+                try
+                {
+                    listener = new TcpListener(IPAddress.Any, cfg.Port);
+                    listener.Start();
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("无法监听埠 " + cfg.Port + ": " + ex.Message + "，30 秒后重试");
+                    listener = null;
+                    Thread.Sleep(30000);
+                }
+            }
+            Log.Write("主机启动，监听埠 " + cfg.Port);
+            int webPort = cfg.WebPort >= 0 ? cfg.WebPort : cfg.Port + 1;
+            if (webPort > 0 && webPort < 65536)
+            {
+                web = new WebServer(this, cfg, webPort);
+                Thread wt = new Thread(web.Run);
+                wt.IsBackground = true;
+                wt.Start();
+            }
+            Native.TrimMemory();
+
+            while (!stopping)
+            {
+                TcpClient c;
+                try { c = listener.AcceptTcpClient(); }
+                catch (Exception ex)
+                {
+                    if (stopping) return;
+                    Log.Write("Accept 错误: " + ex.Message); Thread.Sleep(1000); continue;
+                }
+                TcpClient cc = c;
+                Thread t = new Thread(delegate () { Handle(cc); }, 256 * 1024);
+                t.IsBackground = true;
+                t.Start();
+            }
+        }
+
+        public void ClearFails(string ip) { lock (fails) fails.Remove(ip); }
+
+        public bool IsBanned(string ip)
+        {
+            lock (fails)
+            {
+                DateTime until;
+                if (banned.TryGetValue(ip, out until))
+                {
+                    if (DateTime.UtcNow < until) return true;
+                    banned.Remove(ip);
+                }
+                return false;
+            }
+        }
+
+        public void RecordFail(string ip)
+        {
+            lock (fails)
+            {
+                int n;
+                fails.TryGetValue(ip, out n);
+                n++;
+                if (n >= 5)
+                {
+                    banned[ip] = DateTime.UtcNow.AddMinutes(10);
+                    fails.Remove(ip);
+                    Log.Write("IP " + ip + " 连续输错 5 次，封锁 10 分钟");
+                }
+                else fails[ip] = n;
+            }
+        }
+
+        void Handle(TcpClient c)
+        {
+            string ip = "?";
+            try { ip = ((IPEndPoint)c.Client.RemoteEndPoint).Address.ToString(); } catch { }
+            if (IsBanned(ip)) { c.Close(); return; }
+
+            SecureChannel ch;
+            try
+            {
+                c.NoDelay = true;
+                c.ReceiveTimeout = 10000;
+                c.SendTimeout = 10000;
+                ch = SecureChannel.ServerHandshake(c, cfg.Key, cfg.Salt, cfg.Iterations);
+            }
+            catch (Exception) { c.Close(); return; }
+
+            if (ch == null)
+            {
+                Log.Write("密码错误: " + ip);
+                RecordFail(ip);
+                Thread.Sleep(1500);
+                c.Close();
+                return;
+            }
+            lock (fails) fails.Remove(ip);
+
+            c.ReceiveTimeout = 20000;
+            c.SendTimeout = 20000;
+            RunSession(ch, ip);
+        }
+
+        /// <summary>網頁版（iPad）用：認證通過後同樣走這裡。</summary>
+        public void RunSession(IChannel ch, string ip)
+        {
+            Log.Write("连线成功: " + ip);
+
+            HostSession s = new HostSession(ch, cfg.Inbox);
+            HostSession old;
+            lock (sessLock) { old = current; current = s; }
+            if (old != null) { old.Stop(); old.Finished.WaitOne(5000); }
+
+            PrivacyOverlay.ExitOnLocalInput = false;   // 連線中：遮罩由隱私模式設定決定
+            WakeNotifier.Disarm();                     // 是你自己連回來了，不用通知
+            Notify(ip);
+            try { s.Run(); }
+            finally
+            {
+                ch.Dispose();
+                bool idle;
+                lock (sessLock) { if (current == s) current = null; idle = current == null; }
+                Log.Write("连线结束: " + ip);
+                if (idle)
+                {
+                    // 沒有其他連線了：進入黑屏待命（看起來像關螢幕，但不會觸發待機斷線），
+                    // 或拿掉遮罩恢復正常畫面
+                    if (s.OffOnExit && !s.StoppedLocally && !stopping) PrivacyOverlay.EnterStandbyBlack();
+                    else PrivacyOverlay.Hide();
+                    Notify(null);
+                    Native.TrimMemory();
+                }
+            }
+        }
+    }
+
+    class HostSession
+    {
+        const int BandH = 64;
+        const int MinFrameMs = 16;      // DXGI 时最高约 60 fps（GDI 时 40ms）
+        const int KeepAliveMs = 2000;
+
+        readonly IChannel ch;
+        volatile bool running = true;
+        public readonly ManualResetEvent Finished = new ManualResetEvent(false);
+        readonly SemaphoreSlim credits = new SemaphoreSlim(2, 2);   // 最多 2 张画面在途中
+        volatile int quality = 60;
+        volatile bool forceFull = true;
+        public volatile bool OffOnExit = true;
+        public volatile bool StoppedLocally;
+
+        Rectangle screen;
+        Bitmap bmp;                 // GDI 擷取用（DXGI 不能用時）
+        int[] fullBuf;              // 原解析度的最新畫面
+        int[] cur, prev;            // 送出解析度：cur = 最新畫面，prev = 控制端目前看到的畫面（div=1 時 cur 就是 full）
+        volatile int div = 1;       // 1 = 原解析度；2 = 長寬各一半（網路慢時）
+        volatile int wantDiv = 1;
+        int outW, outH;
+
+        // 網路速度估計：每張畫面送出到控制端回 Ack 的時間
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly object bwLock = new object();
+        readonly Queue<long[]> inflight = new Queue<long[]>();   // {送出時間, 位元組}
+        long lastAckMs, lastSwitchMs = -100000;
+        double bwEst, rttMin = double.MaxValue;
+        int bwSamples;
+        ImageCodecInfo jpeg;
+        DxgiCapture dx;
+        int dxRetryAt;              // Environment.TickCount
+        bool needSeed = true;       // DXGI 第一張是黑的，先用 GDI 抓一張完整畫面
+        long lastDxFrame, lastGdi, lastChange;
+        long gdiUntil;              // 在這之前改用 GDI（DXGI 停住時）
+        int staleLogs;
+        bool dxLogged;
+        Rectangle[] lowQ;           // 每一條：移動中用低畫質送過、等靜止後要補清晰版的範圍
+
+        // 效能統計（寫到 host.log）
+        long statStart, statFrames, statBytes, statCapMs, statEncMs, statCaps;
+        string statMode = "";
+
+        readonly string inbox;
+
+        public HostSession(IChannel ch, string inbox)
+        {
+            this.ch = ch;
+            this.inbox = inbox;
+            foreach (ImageCodecInfo ci in ImageCodecInfo.GetImageEncoders())
+                if (ci.MimeType == "image/jpeg") jpeg = ci;
+        }
+
+        public void Stop() { running = false; }
+
+        public void Run()
+        {
+            Thread rx = new Thread(ReceiveLoop, 256 * 1024);
+            rx.IsBackground = true;
+            rx.Start();
+            Thread cursor = new Thread(CursorLoop, 256 * 1024);
+            cursor.IsBackground = true;
+            cursor.Start();
+            try { Native.WakeDisplay(); CaptureLoop(); }
+            catch (Exception ex) { if (running) Log.Write("Session 结束: " + ex.Message); }
+            finally
+            {
+                Native.DisplayNotRequired();
+                running = false;
+                ch.Dispose();
+                if (dx != null) { dx.Dispose(); dx = null; }
+                if (bmp != null) bmp.Dispose();
+                bmp = null; cur = null; prev = null; fullBuf = null;
+                Finished.Set();
+            }
+        }
+
+        void CaptureLoop()
+        {
+            Stopwatch sw = clock;
+            long lastSend = 0, lastCapture = -100;
+            statStart = 0;
+            while (running)
+            {
+                if (!credits.Wait(500)) continue;
+                while (running)
+                {
+                    // DXGI 本身會等畫面變動；GDI 每次都要整張抓，最多 25 張/秒
+                    int minMs = dx != null && sw.ElapsedMilliseconds >= gdiUntil ? MinFrameMs : 40;
+                    long wait = lastCapture + minMs - sw.ElapsedMilliseconds;
+                    if (wait > 0) Thread.Sleep((int)wait);
+                    lastCapture = sw.ElapsedMilliseconds;
+                    byte[] frame = Capture(sw.ElapsedMilliseconds);
+                    if (frame == null && sw.ElapsedMilliseconds - lastSend >= KeepAliveMs)
+                        frame = Msg.Build(Proto.Frame, delegate (BinaryWriter w) { w.Write(0); });
+                    if (frame != null)
+                    {
+                        lock (bwLock) inflight.Enqueue(new long[] { sw.ElapsedMilliseconds, frame.Length });
+                        ch.Send(frame);
+                        lastSend = sw.ElapsedMilliseconds;
+                        break;
+                    }
+                }
+                if (sw.ElapsedMilliseconds - statStart >= 10000) LogStats(sw.ElapsedMilliseconds);
+            }
+        }
+
+        void LogStats(long now)
+        {
+            long secs = Math.Max(1, (now - statStart) / 1000);
+            if (statFrames > 0)
+                Log.Write("效能: " + statMode + " " + statFrames / secs + " 張/秒, " + statBytes / 1024 / secs + " KB/秒, 擷取平均 " +
+                    (statCaps > 0 ? statCapMs / statCaps : 0) + " ms, 壓縮平均 " + statEncMs / statFrames + " ms");
+            if (statFrames > 0 && bwEst > 0)
+                Log.Write("網路: 估計 " + (int)(bwEst / 1024) + " KB/秒, 來回 " + (rttMin < double.MaxValue ? (int)rttMin : -1) + " ms, 解析度 " + (div == 1 ? "原始" : "一半"));
+            statStart = now; statFrames = statBytes = statCapMs = statEncMs = statCaps = 0;
+        }
+
+        /// <summary>
+        /// 控制端收到一張畫面：估計網路速度。網路慢（例如 Tailscale 走中繼）時改送一半解析度（資料量約 1/4），
+        /// 點擊、開關視窗的畫面才不會卡在傳輸；網路變快再換回來。
+        /// </summary>
+        void OnAck()
+        {
+            lock (bwLock)
+            {
+                if (inflight.Count == 0) return;
+                long[] f = inflight.Dequeue();
+                long now = clock.ElapsedMilliseconds;
+                bool idle = f[0] >= lastAckMs;          // 送出時線路是空的：時間包含一次來回
+                long start = Math.Max(f[0], lastAckMs);
+                lastAckMs = now;
+                long bytes = f[1];
+                if (bytes < 4096) { rttMin = Math.Min(rttMin, now - f[0]); return; }
+                if (bytes < 16384) return;
+                double ms = now - start;
+                if (idle && rttMin < double.MaxValue) ms -= rttMin;
+                double sample = bytes * 1000.0 / Math.Max(5, ms);
+                bwEst = bwSamples == 0 ? sample : bwEst * 0.7 + sample * 0.3;
+                bwSamples++;
+                if (now - lastSwitchMs < 10000) return;
+                // 來回 < 15ms 是同一個區網：慢多半是控制端解碼大畫面花時間，不是網路，不要降解析度
+                bool nearby = rttMin < 15;
+                if (wantDiv == 2 && nearby)
+                {
+                    wantDiv = 1; lastSwitchMs = now; bwSamples = 0;
+                    Log.Write("區網連線（來回 " + (int)rttMin + " ms），恢復原解析度");
+                }
+                else if (wantDiv == 1 && !nearby && bwSamples >= 2 && bwEst < 1.5 * 1024 * 1024 && screen.Width >= 1600)
+                {
+                    wantDiv = 2; lastSwitchMs = now; bwSamples = 0;
+                    Log.Write("網路較慢（估計 " + (int)(bwEst / 1024) + " KB/秒），改送一半解析度");
+                }
+                else if (wantDiv == 2 && bwSamples >= 4 && bwEst > 5.0 * 1024 * 1024)
+                {
+                    wantDiv = 1; lastSwitchMs = now; bwSamples = 0;
+                    Log.Write("網路變快（估計 " + (int)(bwEst / 1024) + " KB/秒），恢復原解析度");
+                }
+            }
+        }
+
+        int[] probeSnap;
+
+        /// <summary>數有幾個像素任一色差超過 40（忽略 GDI/DXGI 之間細微的顏色差異）。</summary>
+        static int CountBigDiff(int[] a, int[] b)
+        {
+            int total = 0;
+            int chunks = Environment.ProcessorCount * 2, n = a.Length;
+            Parallel.For(0, chunks, delegate (int k)
+            {
+                int s = (int)((long)n * k / chunks), e = (int)((long)n * (k + 1) / chunks), c = 0;
+                for (int i = s; i < e; i++)
+                {
+                    int p = a[i], q = b[i];
+                    if (((p ^ q) & 0xffffff) == 0) continue;
+                    if (Math.Abs(((p >> 16) & 255) - ((q >> 16) & 255)) > 40 || Math.Abs(((p >> 8) & 255) - ((q >> 8) & 255)) > 40 || Math.Abs((p & 255) - (q & 255)) > 40) c++;
+                }
+                Interlocked.Add(ref total, c);
+            });
+            return total;
+        }
+
+        /// <summary>長寬各縮一半（2x2 平均）。</summary>
+        void Downscale()
+        {
+            int sw = screen.Width, ow = outW;
+            int[] s = fullBuf, d = cur;
+            Parallel.For(0, outH, delegate (int y)
+            {
+                int s0 = 2 * y * sw, s1 = s0 + sw, o = y * ow;
+                for (int x = 0; x < ow; x++)
+                {
+                    int a = s[s0 + 2 * x], b = s[s0 + 2 * x + 1], c = s[s1 + 2 * x], e = s[s1 + 2 * x + 1];
+                    int rb = (((a & 0xFF00FF) + (b & 0xFF00FF) + (c & 0xFF00FF) + (e & 0xFF00FF) + 0x020002) >> 2) & 0xFF00FF;
+                    int g = (((a & 0xFF00) + (b & 0xFF00) + (c & 0xFF00) + (e & 0xFF00) + 0x200) >> 2) & 0xFF00;
+                    d[o + x] = rb | g;
+                }
+            });
+        }
+
+        bool GdiCapture()
+        {
+            if (bmp == null) bmp = new Bitmap(screen.Width, screen.Height, PixelFormat.Format32bppRgb);
+            try
+            {
+                using (Graphics g = Graphics.FromImage(bmp))
+                    g.CopyFromScreen(screen.Left, screen.Top, 0, 0, screen.Size, CopyPixelOperation.SourceCopy);
+            }
+            catch (Win32Exception)
+            {
+                // 锁定画面 / UAC 安全桌面时无法截图
+                Thread.Sleep(300);
+                return false;
+            }
+            BitmapData d = bmp.LockBits(new Rectangle(0, 0, screen.Width, screen.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+            try { Marshal.Copy(d.Scan0, fullBuf, 0, screen.Width * screen.Height); }
+            finally { bmp.UnlockBits(d); }
+            return true;
+        }
+
+        void DisposeDx(int retryMs)
+        {
+            if (dx != null) { try { dx.Dispose(); } catch { } dx = null; }
+            dxRetryAt = Environment.TickCount + retryMs;
+            needSeed = true;
+        }
+
+        byte[] Capture(long now)
+        {
+            Rectangle vs = SystemInformation.VirtualScreen;
+            int nd = vs.Width >= 1600 ? wantDiv : 1;
+            bool vsChanged = cur == null || vs != screen;
+            if (vsChanged || nd != div)
+            {
+                if (vsChanged)
+                {
+                    DisposeDx(0);
+                    if (bmp != null) { bmp.Dispose(); bmp = null; }
+                    screen = vs;
+                    fullBuf = new int[vs.Width * vs.Height];
+                }
+                else needSeed = true;   // 換解析度：重抓一張完整畫面
+                div = nd;
+                outW = vs.Width / nd; outH = vs.Height / nd;
+                cur = nd == 1 ? fullBuf : new int[outW * outH];
+                prev = new int[outW * outH];
+                lowQ = new Rectangle[(outH + BandH - 1) / BandH];
+                int sw0 = outW, sh0 = outH;
+                ch.Send(Msg.Build(Proto.ScreenInfo, delegate (BinaryWriter w) { w.Write(sw0); w.Write(sh0); }));
+                forceFull = true;
+            }
+
+            Stopwatch t = Stopwatch.StartNew();
+            bool changed = false;
+            if (dx == null && Environment.TickCount - dxRetryAt >= 0)
+            {
+                try { dx = new DxgiCapture(screen); needSeed = true; lastDxFrame = now; }
+                catch (Exception ex)
+                {
+                    dx = null;
+                    dxRetryAt = Environment.TickCount + 10000;
+                    if (!dxLogged) { dxLogged = true; Log.Write("改用 GDI 擷取: " + ex.Message); }
+                }
+            }
+            bool gdiMode = now < gdiUntil;
+            // DXGI 超過 1 秒沒新畫面：用 GDI 抽查一次，若畫面其實有變，代表 DXGI 停住了（多半是螢幕被關掉）
+            bool probe = dx != null && !needSeed && !gdiMode && now - lastDxFrame > 1000 && now - lastGdi >= 2000;
+            if (dx != null && !needSeed && !gdiMode)
+            {
+                try
+                {
+                    if (dx.Capture(fullBuf, 50)) { changed = true; lastDxFrame = now; probe = false; }
+                }
+                catch (Exception) { DisposeDx(1000); probe = false; }
+            }
+            // DXGI 不能用、剛開始、或太久沒新畫面（例如螢幕關著時 DXGI 不會更新）：用 GDI 補抓
+            if (dx == null || needSeed || gdiMode || probe)
+            {
+                int len = fullBuf.Length;
+                if (probe)
+                {
+                    if (probeSnap == null || probeSnap.Length != len) probeSnap = new int[len];
+                    Array.Copy(fullBuf, probeSnap, len);
+                }
+                if (!GdiCapture()) return null;
+                lastGdi = now;
+                needSeed = false;
+                changed = true;
+                // GDI 和 DXGI 抓到的顏色本來就有一點點不同（實測約 0.03% 像素、差 13 以內）：只有明顯變動才算 DXGI 停住
+                if (probe && CountBigDiff(probeSnap, fullBuf) < 300)
+                {
+                    Array.Copy(probeSnap, fullBuf, len);   // 誤判：丟掉 GDI 這張，避免來回重送
+                    changed = false;
+                    probe = false;
+                }
+            }
+            if (changed && div != 1) Downscale();
+            statMode = dx != null && !gdiMode ? "DXGI" : "GDI";
+            if (changed) { statCapMs += t.ElapsedMilliseconds; statCaps++; }
+
+            int W = outW, H = outH, bands = lowQ.Length;
+            bool full = forceFull;
+            forceFull = false;
+            bool refine = false;
+            if (!changed && !full)
+            {
+                // 畫面靜止：把移動中送出的低畫質區域補成清晰版
+                if (now - lastChange < 150) return null;
+                for (int i = 0; i < bands; i++) if (!lowQ[i].IsEmpty) { refine = true; break; }
+                if (!refine) return null;
+            }
+
+            List<Rectangle> rects = new List<Rectangle>();
+            List<bool> low = new List<bool>();
+            long area = 0;
+            if (!refine)
+            {
+                for (int bi = 0; bi < bands; bi++)
+                {
+                    int y0 = bi * BandH, bh = Math.Min(BandH, H - y0);
+                    if (full) { rects.Add(new Rectangle(0, y0, W, bh)); continue; }
+                    int minX = int.MaxValue, maxX = -1;
+                    for (int y = y0; y < y0 + bh; y++)
+                    {
+                        int off = y * W;
+                        int x = 0;
+                        while (x < W && cur[off + x] == prev[off + x]) x++;
+                        if (x == W) continue;
+                        if (x < minX) minX = x;
+                        int xr = W - 1;
+                        while (xr > maxX && cur[off + xr] == prev[off + xr]) xr--;
+                        if (xr > maxX) maxX = xr;
+                    }
+                    if (maxX < 0) continue;
+                    minX = minX & ~15;
+                    maxX = Math.Min(W - 1, maxX | 15);
+                    rects.Add(new Rectangle(minX, y0, maxX - minX + 1, bh));
+                }
+                foreach (Rectangle r in rects)
+                {
+                    area += (long)r.Width * r.Height;
+                    Array.Copy(cur, r.Y * W, prev, r.Y * W, r.Height * W);
+                }
+                if (rects.Count == 0) return null;
+                lastChange = now;
+                if (probe)
+                {
+                    // DXGI 漏掉了變動：叫醒螢幕，接下來 5 秒先用 GDI，之後再試 DXGI
+                    Native.WakeDisplay();
+                    gdiUntil = now + 5000;
+                    if (staleLogs < 5) { staleLogs++; Log.Write("DXGI 沒收到新畫面（螢幕可能關著），已喚醒螢幕，暫時改用 GDI"); }
+                }
+            }
+
+            // 大範圍變動（捲動、拖視窗）時先用低畫質，靜止後再補清晰版
+            int q = quality;
+            bool moving = !full && !refine && area * 4 > (long)W * H && quality > 35;
+            int lowQuality = Math.Max(25, quality * 55 / 100);
+            if (refine)
+            {
+                for (int bi = 0; bi < bands; bi++)
+                    if (!lowQ[bi].IsEmpty) { rects.Add(lowQ[bi]); lowQ[bi] = Rectangle.Empty; }
+            }
+            else
+            {
+                for (int i = 0; i < rects.Count; i++)
+                {
+                    int bi = rects[i].Y / BandH;
+                    if (moving) lowQ[bi] = lowQ[bi].IsEmpty ? rects[i] : Rectangle.Union(lowQ[bi], rects[i]);
+                    else if (!lowQ[bi].IsEmpty)
+                    {
+                        // 這一條還有低畫質的部分：一起補成清晰版
+                        rects[i] = Rectangle.Union(lowQ[bi], rects[i]);
+                        lowQ[bi] = Rectangle.Empty;
+                    }
+                }
+                if (moving) q = lowQuality;
+            }
+
+            // 每一條各自壓縮，多核心同時做
+            byte[][] parts = new byte[rects.Count][];
+            int[] src = cur;
+            int qq = q;
+            Stopwatch et = Stopwatch.StartNew();
+            Parallel.For(0, rects.Count, delegate (int i)
+            {
+                Rectangle r = rects[i];
+                using (Bitmap part = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppRgb))
+                {
+                    BitmapData d = part.LockBits(new Rectangle(0, 0, r.Width, r.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+                    try
+                    {
+                        for (int y = 0; y < r.Height; y++)
+                            Marshal.Copy(src, (r.Y + y) * W + r.X, d.Scan0 + y * d.Stride, r.Width);
+                    }
+                    finally { part.UnlockBits(d); }
+                    EncoderParameters ep = new EncoderParameters(1);
+                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)qq);
+                    using (MemoryStream js = new MemoryStream())
+                    {
+                        part.Save(js, jpeg, ep);
+                        parts[i] = js.ToArray();
+                    }
+                }
+            });
+            statEncMs += et.ElapsedMilliseconds;
+
+            using (MemoryStream ms = new MemoryStream())
+            using (BinaryWriter w = new BinaryWriter(ms))
+            {
+                w.Write(Proto.Frame);
+                w.Write(rects.Count);
+                for (int i = 0; i < rects.Count; i++)
+                {
+                    Rectangle r = rects[i];
+                    w.Write(r.X); w.Write(r.Y); w.Write(r.Width); w.Write(r.Height);
+                    w.Write(parts[i].Length);
+                    w.Write(parts[i]);
+                }
+                w.Flush();
+                statFrames++;
+                statBytes += ms.Length;
+                return ms.ToArray();
+            }
+        }
+
+        // ---- 游標：另外傳位置和形狀，控制端自己畫，游標不用等整張畫面 ----
+        void CursorLoop()
+        {
+            IntPtr lastShape = new IntPtr(-1);
+            int lx = int.MinValue, ly = int.MinValue, lastDiv = 1;
+            bool lv = false;
+            Dictionary<IntPtr, byte[]> cache = new Dictionary<IntPtr, byte[]>();
+            try
+            {
+                while (running)
+                {
+                    Thread.Sleep(15);
+                    Rectangle sc = screen;
+                    if (sc.Width == 0) continue;
+                    int dv = div;
+                    if (dv != lastDiv) { lastDiv = dv; cache.Clear(); lastShape = new IntPtr(-1); lx = int.MinValue; }
+                    IntPtr h; Point pt; bool vis;
+                    if (!Native.GetCursor(out h, out pt, out vis)) continue;
+                    if (vis && h != lastShape)
+                    {
+                        byte[] msg;
+                        if (!cache.TryGetValue(h, out msg))
+                        {
+                            msg = CursorImage.Message(h, dv);
+                            if (cache.Count > 64) cache.Clear();
+                            cache[h] = msg;
+                        }
+                        if (msg != null) ch.Send(msg);
+                        lastShape = h;
+                    }
+                    int x = (pt.X - sc.Left) / dv, y = (pt.Y - sc.Top) / dv;
+                    if (x != lx || y != ly || vis != lv)
+                    {
+                        lx = x; ly = y; lv = vis;
+                        ch.Send(Msg.Build(Proto.CursorPos, delegate (BinaryWriter w) { w.Write(x); w.Write(y); w.Write(vis); }));
+                    }
+                }
+            }
+            catch (Exception) { }
+        }
+
+        void ReceiveLoop()
+        {
+            try
+            {
+                while (running)
+                {
+                    byte[] m = ch.Receive();
+                    BinaryReader r = Msg.Reader(m);
+                    switch (m[0])
+                    {
+                        case Proto.Ack:
+                            OnAck();
+                            try { credits.Release(); } catch (SemaphoreFullException) { }
+                            break;
+                        case Proto.MouseMove:
+                            {
+                                int dv = div;
+                                Native.MouseMove(r.ReadInt32() * dv, r.ReadInt32() * dv, screen);
+                                break;
+                            }
+                        case Proto.MouseButton:
+                            {
+                                byte b = r.ReadByte(); bool down = r.ReadBoolean();
+                                int dv = div;
+                                int x = r.ReadInt32() * dv, y = r.ReadInt32() * dv;
+                                Native.MouseMove(x, y, screen);
+                                Native.MouseButton(b, down);
+                                break;
+                            }
+                        case Proto.MouseWheel:
+                            {
+                                int delta = r.ReadInt32(); bool hor = r.ReadBoolean();
+                                Native.MouseWheel(delta, hor);
+                                break;
+                            }
+                        case Proto.Key:
+                            Native.Key(r.ReadUInt16(), r.ReadBoolean(), r.ReadBoolean());
+                            break;
+                        case Proto.KeyText:
+                            Native.TypeText(r.ReadString());
+                            break;
+                        case Proto.CaretWatch:
+                            caretWatch = r.ReadBoolean();
+                            if (caretWatch && Interlocked.CompareExchange(ref caretRunning, 1, 0) == 0)
+                            {
+                                Thread ct = new Thread(CaretLoop);
+                                ct.IsBackground = true;
+                                ct.Start();
+                            }
+                            break;
+                        case Proto.Settings:
+                            {
+                                quality = Math.Max(10, Math.Min(95, r.ReadInt32()));
+                                bool privacy = r.ReadBoolean();
+                                OffOnExit = r.ReadBoolean();
+                                forceFull = true;
+                                if (privacy != PrivacyOverlay.IsOn)
+                                {
+                                    string err = null;
+                                    if (privacy) PrivacyOverlay.Show(Color.Black, out err);
+                                    else PrivacyOverlay.Hide();
+                                    bool on = PrivacyOverlay.IsOn;
+                                    string msg = err ?? "";
+                                    ch.Send(Msg.Build(Proto.PrivacyStatus, delegate (BinaryWriter w) { w.Write(on); w.Write(msg); }));
+                                }
+                                break;
+                            }
+                        case Proto.ClipSet:
+                            {
+                                string text = r.ReadString();
+                                RunSta(delegate () { if (text.Length > 0) Clipboard.SetText(text); });
+                                break;
+                            }
+                        case FileMsg.Begin:
+                        case FileMsg.Data:
+                        case FileMsg.End:
+                        case FileMsg.Done:
+                        case FileMsg.Cancel:
+                            HandleUpload(m);
+                            break;
+                        case FileMsg.Ack:
+                            { FileSender s = downSender; if (s != null) s.OnAck(); break; }
+                        case FileMsg.Saved:
+                            { FileSender s = downSender; if (s != null) s.OnSaved(r.ReadString()); break; }
+                        case FileMsg.Fail:
+                            { FileSender s = downSender; if (s != null) s.OnFail(r.ReadString()); break; }
+                        case FileMsg.DownloadRequest:
+                            StartDownload();
+                            break;
+                        case Proto.ClipGet:
+                            {
+                                string text = "";
+                                RunSta(delegate () { if (Clipboard.ContainsText()) text = Clipboard.GetText(); });
+                                ch.Send(Msg.Build(Proto.ClipText, delegate (BinaryWriter w) { w.Write(text); }));
+                                break;
+                            }
+                        case Proto.MicData:
+                            HandleMic(m);
+                            break;
+                        case Proto.MicStop:
+                            CloseMic();
+                            micFailed = false;
+                            break;
+                    }
+                }
+            }
+            catch (Exception) { }
+            CloseMic();
+            running = false;
+            if (upRecv != null) upRecv.Abort();
+            FileSender ds = downSender;
+            if (ds != null) ds.Cancel();
+        }
+
+        // ---- 網頁版鍵盤打開時：回報正在輸入的位置，讓 iPad 把它捲到鍵盤上方 ----
+        volatile bool caretWatch;
+        int caretRunning;
+
+        void CaretLoop()
+        {
+            try
+            {
+                Rectangle last = new Rectangle(-1, -1, -1, -1);
+                int lastDv = 1;
+                while (running && caretWatch)
+                {
+                    Rectangle sc = screen;
+                    Rectangle c = sc.Width > 0 ? Caret.Find(sc) : Rectangle.Empty;
+                    int dv = div;
+                    if (c != last || dv != lastDv)
+                    {
+                        last = c; lastDv = dv;
+                        int x = (c.X - sc.Left) / dv, y = (c.Y - sc.Top) / dv, w = (c.Width + dv - 1) / dv, h = (c.Height + dv - 1) / dv;
+                        if (c.IsEmpty) { x = y = w = h = 0; }
+                        ch.Send(Msg.Build(Proto.CaretPos, delegate (BinaryWriter bw) { bw.Write(x); bw.Write(y); bw.Write(w); bw.Write(h); }));
+                    }
+                    Thread.Sleep(150);
+                }
+            }
+            catch (Exception) { }
+            finally { Interlocked.Exchange(ref caretRunning, 0); }
+        }
+
+        // ---- 遠端麥克風：把控制端的聲音播放到 VB-Audio Virtual Cable ----
+        MicPlayer mic;
+        bool micFailed;
+
+        void HandleMic(byte[] m)
+        {
+            if (mic == null)
+            {
+                if (micFailed) return;
+                string err;
+                int dev = MicPlayer.FindCable(Audio.CableName);
+                if (dev < 0)
+                    err = "被控端還沒安裝 VB-Audio Virtual Cable（虛擬麥克風驅動程式），收不到聲音。\r\n" +
+                          "請在被控端安裝後重新開機（不用改預設麥克風，程式會自動切換）。";
+                else
+                {
+                    mic = new MicPlayer();
+                    err = mic.Open(dev);
+                    if (err != null) mic = null;
+                }
+                string note = null;
+                if (err == null)
+                {
+                    // 自動把預設麥克風切到 CABLE Output，關閉/斷線時切回原本的
+                    string sw = DefaultMic.SwitchTo("CABLE Output");
+                    if (sw != null)
+                    {
+                        Log.Write("麥克風切換: " + sw);
+                        note = "聲音已送到被控端，但無法自動切換預設麥克風（" + sw + "）。\r\n請在被控端的程式裡手動選擇「CABLE Output」當麥克風。";
+                    }
+                }
+                string msg = err ?? note ?? "";
+                ch.Send(Msg.Build(Proto.MicStatus, delegate (BinaryWriter w) { w.Write(err == null); w.Write(msg); }));
+                if (err != null) { micFailed = true; Log.Write("麥克風: " + err.Replace("\r\n", " ")); return; }
+            }
+            mic.Write(m, 1, m.Length - 1);
+        }
+
+        void CloseMic()
+        {
+            MicPlayer p = mic;
+            mic = null;
+            if (p != null) { p.Close(); DefaultMic.Restore(); }
+        }
+
+        // ---- 檔案傳輸 ----
+        FileReceiver upRecv;
+        volatile FileSender downSender;
+
+        void HandleUpload(byte[] m)
+        {
+            if (upRecv == null)
+            {
+                if (m[0] != FileMsg.Begin) return;
+                upRecv = new FileReceiver(ch, inbox);
+            }
+            if (!upRecv.Handle(m)) return;
+            FileReceiver done = upRecv;
+            upRecv = null;
+            if (done.Error == null)
+            {
+                Log.Write("收到 " + done.Files + " 個檔案 → " + done.BaseDir);
+                if (done.Files > 0) FileMsg.OpenFolder(done.BaseDir);
+            }
+            else Log.Write("接收檔案中止: " + done.Error);
+        }
+
+        void StartDownload()
+        {
+            if (downSender != null)
+            {
+                ch.Send(FileMsg.Str(FileMsg.Cancel, "已經有一個下載正在進行"));
+                return;
+            }
+            List<string> paths = new List<string>();
+            RunSta(delegate ()
+            {
+                if (Clipboard.ContainsFileDropList())
+                    foreach (string p in Clipboard.GetFileDropList()) paths.Add(p);
+            });
+            List<KeyValuePair<string, string>> files = paths.Count > 0 ? FileMsg.Expand(paths) : null;
+            if (files == null || files.Count == 0)
+            {
+                ch.Send(FileMsg.Str(FileMsg.Cancel, paths.Count == 0
+                    ? "遠端剪貼簿裡沒有檔案。\r\n\r\n請先在遠端的檔案總管選取檔案或資料夾、按 Ctrl+C，\r\n再按「下載遠端檔案」。"
+                    : "選取的資料夾是空的"));
+                return;
+            }
+            FileSender s = new FileSender(ch, files);
+            s.Finished = delegate (FileSender x)
+            {
+                Log.Write(x.Error == null ? "傳出 " + x.FileCount + " 個檔案" : "傳出檔案中止: " + x.Error);
+                downSender = null;
+            };
+            int count = files.Count; long total = s.Total;
+            ch.Send(Msg.Build(FileMsg.DownloadStart, delegate (BinaryWriter w) { w.Write(count); w.Write(total); }));
+            downSender = s;
+            s.Start();
+        }
+
+        static void RunSta(ThreadStart a)
+        {
+            Thread t = new Thread(delegate () { try { a(); } catch { } });
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+            t.Join(3000);
+        }
+    }
+
+    static partial class Native
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct POINT { public int x, y; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct CURSORINFO { public int cbSize; public int flags; public IntPtr hCursor; public POINT pt; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct ICONINFO { public bool fIcon; public int xHotspot, yHotspot; public IntPtr hbmMask, hbmColor; }
+        [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO ci);
+        [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr h, out ICONINFO ii);
+        [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr icon, int w, int h, int step, IntPtr brush, int flags);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+        static readonly Dictionary<IntPtr, Point> hotspots = new Dictionary<IntPtr, Point>();
+
+        [DllImport("kernel32.dll", EntryPoint = "SetThreadExecutionState")] static extern uint SetExecState(uint f);
+
+        /// <summary>
+        /// 連線中保持螢幕開著（呼叫的執行緒結束或 DisplayNotRequired 後失效）：螢幕關著時 Windows 不會更新畫面，
+        /// DXGI 就抓不到新畫面。輕推滑鼠 1 像素再推回來（帶 INJECTED 旗標，不會被當成有人在本機操作）。
+        /// </summary>
+        public static void WakeDisplay()
+        {
+            SetExecState(0x80000003);   // CONTINUOUS | SYSTEM_REQUIRED | DISPLAY_REQUIRED
+            Send(Mouse(0x0001, 0, 1, 0));
+            Send(Mouse(0x0001, 0, -1, 0));
+        }
+
+        public static void DisplayNotRequired() { SetExecState(0x80000000); }
+
+        /// <summary>目前游標：形狀（隱私模式下換回原圖）、位置、是否顯示。</summary>
+        public static bool GetCursor(out IntPtr shape, out Point pos, out bool visible)
+        {
+            CURSORINFO ci = new CURSORINFO();
+            ci.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
+            shape = IntPtr.Zero; pos = Point.Empty; visible = false;
+            if (!GetCursorInfo(ref ci)) return false;
+            pos = new Point(ci.pt.x, ci.pt.y);
+            visible = (ci.flags & 1) != 0 && ci.hCursor != IntPtr.Zero;
+            if (visible) shape = VisibleCursor(ci.hCursor);
+            return true;
+        }
+
+        public static void DrawCursor(Graphics g, Rectangle vs)
+        {
+            CURSORINFO ci = new CURSORINFO();
+            ci.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
+            if (!GetCursorInfo(ref ci) || (ci.flags & 1) == 0 || ci.hCursor == IntPtr.Zero) return;
+            ci.hCursor = VisibleCursor(ci.hCursor); // 隱私模式下螢幕上的游標是透明的，畫面裡改用原圖
+            Point hot;
+            if (!hotspots.TryGetValue(ci.hCursor, out hot))
+            {
+                ICONINFO ii;
+                if (!GetIconInfo(ci.hCursor, out ii)) return;
+                hot = new Point(ii.xHotspot, ii.yHotspot);
+                if (ii.hbmMask != IntPtr.Zero) DeleteObject(ii.hbmMask);
+                if (ii.hbmColor != IntPtr.Zero) DeleteObject(ii.hbmColor);
+                if (hotspots.Count > 64) hotspots.Clear();
+                hotspots[ci.hCursor] = hot;
+            }
+            IntPtr hdc = g.GetHdc();
+            try { DrawIconEx(hdc, ci.pt.x - vs.Left - hot.X, ci.pt.y - vs.Top - hot.Y, ci.hCursor, 0, 0, 0, IntPtr.Zero, 3); }
+            finally { g.ReleaseHdc(hdc); }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr extra; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr extra; }
+        [StructLayout(LayoutKind.Explicit)]
+        struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct INPUT { public uint type; public InputUnion u; }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern uint SendInput(uint n, INPUT[] inputs, int size);
+        [DllImport("user32.dll")]
+        static extern uint MapVirtualKey(uint code, uint mapType);
+        [DllImport("kernel32.dll")]
+        static extern bool SetProcessWorkingSetSize(IntPtr proc, IntPtr min, IntPtr max);
+
+        static void Send(INPUT i)
+        {
+            SendInput(1, new INPUT[] { i }, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        static INPUT Mouse(uint flags, uint data, int dx, int dy)
+        {
+            INPUT i = new INPUT();
+            i.type = 0;
+            i.u.mi.dwFlags = flags; i.u.mi.mouseData = data; i.u.mi.dx = dx; i.u.mi.dy = dy;
+            return i;
+        }
+
+        public static void MouseMove(int x, int y, Rectangle vs)
+        {
+            if (vs.Width < 2 || vs.Height < 2) return;
+            x = Math.Max(0, Math.Min(vs.Width - 1, x));
+            y = Math.Max(0, Math.Min(vs.Height - 1, y));
+            int nx = (int)Math.Round(x * 65535.0 / (vs.Width - 1));
+            int ny = (int)Math.Round(y * 65535.0 / (vs.Height - 1));
+            Send(Mouse(0x0001 | 0x8000 | 0x4000, 0, nx, ny)); // MOVE | ABSOLUTE | VIRTUALDESK
+        }
+
+        public static void MouseButton(byte b, bool down)
+        {
+            uint f; uint data = 0;
+            switch (b)
+            {
+                case 0: f = down ? 0x0002u : 0x0004u; break;
+                case 1: f = down ? 0x0008u : 0x0010u; break;
+                case 2: f = down ? 0x0020u : 0x0040u; break;
+                case 3: f = down ? 0x0080u : 0x0100u; data = 1; break;
+                case 4: f = down ? 0x0080u : 0x0100u; data = 2; break;
+                default: return;
+            }
+            Send(Mouse(f, data, 0, 0));
+        }
+
+        public static void MouseWheel(int delta, bool horizontal)
+        {
+            Send(Mouse(horizontal ? 0x1000u : 0x0800u, unchecked((uint)delta), 0, 0));
+        }
+
+        public static void Key(ushort vk, bool down, bool extended)
+        {
+            INPUT i = new INPUT();
+            i.type = 1;
+            i.u.ki.wVk = vk;
+            i.u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
+            i.u.ki.dwFlags = (down ? 0u : 0x0002u) | (extended ? 0x0001u : 0u);
+            Send(i);
+        }
+
+        /// <summary>直接輸入一串文字（KEYEVENTF_UNICODE），中文等任何字元都可以，不受遠端輸入法狀態影響。</summary>
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("imm32.dll")] static extern IntPtr ImmGetDefaultIMEWnd(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, IntPtr l, int flags, int timeout, out IntPtr result);
+        const int WM_IME_CONTROL = 0x283, IMC_GETOPENSTATUS = 5, IMC_SETOPENSTATUS = 6;
+        static readonly object imeLock = new object();
+        static IntPtr imeWnd = IntPtr.Zero;      // 目前暫時關掉輸入法的視窗
+        static int imeRestoreAt;                 // Environment.TickCount
+
+        static IntPtr ImeCtl(IntPtr wnd, int cmd, int val)
+        {
+            IntPtr r;
+            if (SendMessageTimeout(wnd, WM_IME_CONTROL, new IntPtr(cmd), new IntPtr(val), 2, 200, out r) == IntPtr.Zero) return IntPtr.Zero;
+            return r;
+        }
+
+        /// <summary>
+        /// 遠端開著中文輸入法時，送進去的全形標點會被輸入法攔進組字區、Enter 也會被吃掉。
+        /// 打字期間先把前景視窗的輸入法切成英數，打完一小段時間後再切回來。
+        /// </summary>
+        static void ImePause(int chars)
+        {
+            lock (imeLock)
+            {
+                if (imeWnd == IntPtr.Zero)
+                {
+                    IntPtr ime = ImmGetDefaultIMEWnd(GetForegroundWindow());
+                    if (ime != IntPtr.Zero && ImeCtl(ime, IMC_GETOPENSTATUS, 0) != IntPtr.Zero)
+                    {
+                        ImeCtl(ime, IMC_SETOPENSTATUS, 0);
+                        imeWnd = ime;
+                        Thread t = new Thread(ImeRestoreLoop);
+                        t.IsBackground = true;
+                        t.Start();
+                    }
+                }
+                imeRestoreAt = Environment.TickCount + 300 + chars * 2;
+            }
+        }
+
+        static void ImeRestoreLoop()
+        {
+            while (true)
+            {
+                Thread.Sleep(50);
+                lock (imeLock)
+                {
+                    if (Environment.TickCount - imeRestoreAt < 0) continue;
+                    ImeCtl(imeWnd, IMC_SETOPENSTATUS, 1);
+                    imeWnd = IntPtr.Zero;
+                    return;
+                }
+            }
+        }
+
+        public static void TypeText(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.Length > 4096) return;
+            ImePause(s.Length);
+            List<INPUT> list = new List<INPUT>();
+            foreach (char ch in s)
+            {
+                if (ch == '\r') continue;
+                if (ch == '\n' || ch == '\t')
+                {
+                    ushort vk = (ushort)(ch == '\n' ? 0x0D : 0x09);
+                    for (int up = 0; up < 2; up++)
+                    {
+                        INPUT k = new INPUT();
+                        k.type = 1; k.u.ki.wVk = vk; k.u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
+                        k.u.ki.dwFlags = up == 1 ? 0x0002u : 0u;
+                        list.Add(k);
+                    }
+                    continue;
+                }
+                for (int up = 0; up < 2; up++)
+                {
+                    INPUT i = new INPUT();
+                    i.type = 1; i.u.ki.wVk = 0; i.u.ki.wScan = ch;
+                    i.u.ki.dwFlags = 0x0004u | (up == 1 ? 0x0002u : 0u);   // KEYEVENTF_UNICODE
+                    list.Add(i);
+                }
+            }
+            if (list.Count > 0) SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        public static void TrimMemory()
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            try { SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, new IntPtr(-1), new IntPtr(-1)); } catch { }
+        }
+    }
+
+    class SetupForm : Form
+    {
+        readonly TextBox port = new TextBox(), pw1 = new TextBox(), pw2 = new TextBox();
+        readonly CheckBox autostart = new CheckBox();
+
+        public bool Saved;
+        public bool FromTray;
+
+        public SetupForm()
+        {
+            Text = "Remote Control 主机设定";
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            ClientSize = new Size(360, 210);
+            Font = new Font("Microsoft YaHei UI", 9f);
+
+            int existingPort = Proto.DefaultPort;
+            try { if (File.Exists(HostProgram.ConfigPath)) existingPort = HostConfig.Load(HostProgram.ConfigPath).Port; } catch { }
+
+            AddRow("连接埠:", port, 15); port.Text = existingPort.ToString();
+            AddRow("连线密码:", pw1, 50); pw1.UseSystemPasswordChar = true;
+            AddRow("确认密码:", pw2, 85); pw2.UseSystemPasswordChar = true;
+
+            autostart.Text = "Windows 登入后自动在背景启动";
+            autostart.Location = new Point(110, 120); autostart.AutoSize = true;
+            autostart.Checked = !File.Exists(HostProgram.ConfigPath) || Autostart.IsEnabled();
+            Controls.Add(autostart);
+
+            Button ok = new Button();
+            ok.Text = "储存"; ok.Location = new Point(250, 160); ok.Size = new Size(90, 30);
+            ok.Click += delegate { Save(); };
+            Controls.Add(ok);
+            AcceptButton = ok;
+        }
+
+        void AddRow(string label, TextBox box, int y)
+        {
+            Label l = new Label();
+            l.Text = label; l.Location = new Point(15, y + 3); l.AutoSize = true;
+            box.Location = new Point(110, y); box.Width = 230;
+            Controls.Add(l); Controls.Add(box);
+        }
+
+        void Save()
+        {
+            int p;
+            if (!int.TryParse(port.Text.Trim(), out p) || p < 1 || p > 65535) { MessageBox.Show(this, "连接埠必须是 1-65535"); return; }
+            if (pw1.Text.Length < 8) { MessageBox.Show(this, "密码至少 8 个字元（会暴露在网际网路上，建议 12 字元以上）"); return; }
+            if (pw1.Text != pw2.Text) { MessageBox.Show(this, "两次密码不一致"); return; }
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                HostConfig.Save(HostProgram.ConfigPath, p, pw1.Text);
+                string note = Autostart.Set(autostart.Checked);
+                if (note != null) MessageBox.Show(this, note, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch (Exception ex) { Cursor = Cursors.Default; MessageBox.Show(this, "储存失败: " + ex.Message); return; }
+            Cursor = Cursors.Default;
+            Saved = true;
+            if (!FromTray)
+                MessageBox.Show(this, "设定已储存。\r\n若主机程式已在执行，请在右下角图示选「重新启动」让新密码生效。", Text);
+            Close();
+        }
+    }
+}
