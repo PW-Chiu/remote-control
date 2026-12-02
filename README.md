@@ -148,6 +148,23 @@ powercfg /change monitor-timeout-ac 0
 powercfg /change monitor-timeout-dc 0
 ```
 
+### 把新式待機改成傳統待機（選用，建議）
+
+改成傳統待機後，螢幕關掉不會再讓電腦待機斷線，黑屏待命時也能**真的關掉背光**（不會殘留一點亮光）。以**系統管理員** PowerShell 執行，然後**重新開機**：
+
+```powershell
+reg add HKLM\System\CurrentControlSet\Control\Power /v PlatformAoAcOverride /t REG_DWORD /d 0 /f
+```
+
+重新開機後再執行一次 `powercfg /a` 確認：「待命 (S0 低電源閒置)」移到「不支援」那一段就成功了。
+
+- 有些電腦的韌體本身不支援傳統待機（S3），改完後可能變成「沒有任何睡眠模式」，只剩休眠／關機——對被控端來說不影響使用。
+- 想改回新式待機（以系統管理員執行後重新開機）：
+
+```powershell
+reg delete HKLM\System\CurrentControlSet\Control\Power /v PlatformAoAcOverride /f
+```
+
 想讓螢幕看起來是關的，請用 RCHost 右下角圖示的「立即黑屏（保持可連線）」，或斷線時勾選「斷開後黑屏待命」——畫面全黑、亮度調到最低，但不會觸發待機。
 
 檢查是否有程式阻止或要求睡眠：
