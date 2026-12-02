@@ -12,11 +12,47 @@
 
 > 系統需求：Windows 10 / 11（.NET Framework 4.8，Windows 10 1903 以後內建）。隱私模式需要 Windows 10 2004 以上。
 
+## 需要準備的東西
+
+| 項目 | 用途 | 必要嗎 | 下載 / 安裝 |
+|---|---|---|---|
+| **Remote Control 程式** | 被控端 + 控制端 | 必要 | [下載最新版 Release（zip）](https://github.com/PW-Chiu/remote-control/releases/latest) |
+| .NET Framework 4.8 | 執行環境 | Windows 10 1903 以後已內建，舊系統才需要 | [微軟官方下載](https://dotnet.microsoft.com/download/dotnet-framework/net48) |
+| **Tailscale**（Windows） | 不用設定路由器就能從外面連回被控端 | 強烈建議（兩台電腦都裝） | [Tailscale 下載頁](https://tailscale.com/download/windows) |
+| **Tailscale**（iPad / iPhone） | iPad 網頁版連線 | 用 iPad 控制時必要 | [App Store](https://apps.apple.com/app/tailscale/id1470499037) |
+| Tailscale（Android / Mac） | 其他裝置 | 選用 | [Tailscale 全平台下載](https://tailscale.com/download) |
+| **Telegram** | 接收喚醒通知與相機照片 | 用喚醒通知時才需要 | [Telegram 下載](https://telegram.org/apps)、建立機器人：[@BotFather](https://t.me/BotFather) |
+| **VB-Audio Virtual Cable** | 把控制端的麥克風聲音送到被控端 | 用遠端麥克風時才需要（裝在被控端） | [VB-Cable 官方網站](https://vb-audio.com/Cable/) |
+| 相機（網路攝影機） | 喚醒時拍照 | 用喚醒通知拍照時才需要（被控端） | 筆電內建即可 |
+
+### 各項設定步驟
+
+**Tailscale**
+1. 被控端、控制端（和 iPad）都安裝 Tailscale，並**登入同一個帳號**（Google / Microsoft / GitHub 帳號都可以）。
+2. 在被控端的 Tailscale 圖示上可以看到這台的 IP（`100.x.x.x`），控制端就用這個 IP 連線。
+3. 建議在 [Tailscale 管理頁](https://login.tailscale.com/admin/machines) 對被控端選「Disable key expiry」，避免金鑰過期後斷線。
+4. iPad 上的 Tailscale 是 VPN，使用前要在 App 裡打開連線（右上角開關）。
+
+**Telegram 機器人（喚醒通知）**
+1. 安裝 Telegram，搜尋 [@BotFather](https://t.me/BotFather)（**認明藍色勾勾**，有很多名字相似的假帳號）。
+2. 傳 `/newbot`，依指示取名，最後會拿到一串金鑰（token）。**金鑰只貼到被控端的設定視窗，不要傳給任何人。**
+3. 在 Telegram 打開你剛建立的機器人，按「開始」（Start）。
+4. 在被控端右下角 RCHost 圖示選「喚醒通知（Telegram）…」→ 貼上金鑰 →「連結機器人」→「測試」→「儲存」。
+
+**VB-Audio Virtual Cable（遠端麥克風）**
+1. 在**被控端**到 [VB-Cable 官網](https://vb-audio.com/Cable/) 下載 Windows 版 zip 並解壓。
+2. 對 `VBCABLE_Setup_x64.exe` 按右鍵 →「以系統管理員身分執行」→ Install Driver → 重新開機。
+3. 不用手動改預設麥克風，RCClient 工具列按「麥克風：開」時會自動切換。
+
 ---
 
-## 一、編譯
+## 一、取得程式
 
-不需要 Visual Studio。在專案資料夾開 PowerShell 執行：
+**方法 A：直接下載（推薦）**：到 [Releases](https://github.com/PW-Chiu/remote-control/releases/latest) 下載 `RemoteControl-*.zip`，解壓後有 `Host`（被控端）和 `Client`（控制端）兩個資料夾。
+
+> Windows 可能會因為程式沒有數位簽章而跳出「Windows 已保護您的電腦」，按「其他資訊」→「仍要執行」即可。下載的 zip 若被封鎖，可先對 zip 按右鍵 → 內容 → 勾選「解除封鎖」再解壓。
+
+**方法 B：自己編譯**：不需要 Visual Studio。下載原始碼後在專案資料夾開 PowerShell 執行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
@@ -28,13 +64,13 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 ## 二、建議先裝 Tailscale（兩台電腦都裝）
 
-被控端如果在路由器後面（大部分家用網路都是），最簡單的方法是兩台都裝 [Tailscale](https://tailscale.com/download) 並登入同一個帳號，就能用 `100.x.x.x` 的 Tailscale IP 互連，**不用設定路由器轉發**。iPad 網頁版也必須透過 Tailscale。
+被控端如果在路由器後面（大部分家用網路都是），最簡單的方法是兩台都裝 [Tailscale](https://tailscale.com/download)（設定步驟見上方「需要準備的東西」）並登入同一個帳號，就能用 `100.x.x.x` 的 Tailscale IP 互連，**不用設定路由器轉發**。iPad 網頁版也必須透過 Tailscale。
 
 不用 Tailscale 的話：被控端要有固定 IP，並在路由器把 TCP 5960 轉發（Port Forwarding）到被控電腦的內網 IP。
 
 ## 三、安裝被控端
 
-1. 把整個 `dist\Host` 資料夾複製到被控電腦。
+1. 把整個 `Host` 資料夾（下載版）或 `dist\Host`（自己編譯）複製到被控電腦。
 2. 雙擊 `install-host.cmd`（會要求系統管理員權限）：
    - 設定連接埠（預設 5960）和連線密碼（至少 8 字元，建議 12 字元以上）
    - 自動安裝到 `%LOCALAPPDATA%\RemoteControl`
@@ -150,7 +186,7 @@ powercfg /requests
 
 ## 改密碼與移除
 - 改密碼：右下角圖示選「修改密碼」，或執行 `%LOCALAPPDATA%\RemoteControl\RCHost.exe --setup` 後重新啟動 RCHost。
-- 移除：執行 `dist\Host\uninstall-host.cmd`。或以系統管理員 PowerShell 手動移除：
+- 移除：執行 `Host` 資料夾裡的 `uninstall-host.cmd`。或以系統管理員 PowerShell 手動移除：
 
 ```powershell
 Get-Process RCHost -ErrorAction SilentlyContinue | Stop-Process -Force
