@@ -1,4 +1,4 @@
-// 開機自動啟動：用「工作排程器」以系統管理員權限在登入時啟動 RCHost。
+﻿// 開機自動啟動：用「工作排程器」以系統管理員權限在登入時啟動 RCHost。
 // 以系統管理員權限執行，遠端才能操作同樣以系統管理員執行的視窗（工作管理員、安裝程式…），
 // 否則 Windows 會擋下滑鼠/鍵盤，看起來就像「滑鼠失靈」。
 using System;
@@ -112,9 +112,9 @@ namespace RemoteControl
 
             // 沒有系統管理員權限：退而求其次用一般的開機啟動
             SetRunKey(true);
-            return "目前不是以系統管理員身分執行，只能設定成一般權限啟動。\r\n" +
-                   "這樣遠端無法操作「以系統管理員身分執行」的視窗（例如工作管理員）。\r\n" +
-                   "請重新執行 install-host.cmd（會要求系統管理員權限）。";
+            return L.T("目前不是以系統管理員身分執行，只能設定成一般權限啟動。\r\n", "Not running as administrator, so autostart can only use standard privileges.\r\n") +
+                   L.T("這樣遠端無法操作「以系統管理員身分執行」的視窗（例如工作管理員）。\r\n", "The remote side will not be able to control windows running as administrator (e.g. Task Manager).\r\n") +
+                   L.T("請重新執行 install-host.cmd（會要求系統管理員權限）。", "Please re-run install-host.cmd (it asks for administrator rights).");
         }
     }
 }

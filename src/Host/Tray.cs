@@ -1,4 +1,4 @@
-// 右下角通知区域图示：灰色 = 等待连线，绿色 = 有人连线中
+﻿// 右下角通知区域图示：灰色 = 等待连线，绿色 = 有人连线中
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -16,7 +16,7 @@ namespace RemoteControl
         readonly NotifyIcon icon = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly ToolStripMenuItem statusItem = new ToolStripMenuItem();
-        readonly ToolStripMenuItem disconnectItem = new ToolStripMenuItem("斷開目前連線");
+        readonly ToolStripMenuItem disconnectItem = new ToolStripMenuItem();
         readonly Icon idleIcon, activeIcon;
 
         public TrayContext(HostServer server, HostConfig cfg)
@@ -28,29 +28,8 @@ namespace RemoteControl
 
             menu.Font = new Font("Microsoft JhengHei UI", 9f);
             statusItem.Enabled = false;
-            menu.Items.Add(statusItem);
-            ToolStripMenuItem adminItem = new ToolStripMenuItem(Autostart.IsAdmin()
-                ? "權限：系統管理員 ✔"
-                : "權限：一般 ⚠ 無法操作系統管理員視窗（請重跑 install-host.cmd）");
-            adminItem.Enabled = false;
-            menu.Items.Add(adminItem);
-            menu.Items.Add(new ToolStripSeparator());
             disconnectItem.Click += delegate { server.DisconnectCurrent(); };
-            menu.Items.Add(disconnectItem);
-            menu.Items.Add("立即黑屏（保持可連線）", null, delegate
-            {
-                // 讓點選單的這次滑鼠動作先過去，再進入黑屏
-                System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
-                t.Interval = 1500;
-                t.Tick += delegate { t.Stop(); t.Dispose(); if (!server.HasSession) PrivacyOverlay.EnterStandbyBlack(); };
-                t.Start();
-            });
-            menu.Items.Add("修改密碼 / 連接埠…", null, delegate { ChangeSettings(); });
-            menu.Items.Add("喚醒通知（Telegram）…", null, delegate { using (TelegramForm f = new TelegramForm()) f.ShowDialog(); });
-            menu.Items.Add("查看連線紀錄", null, delegate { OpenLog(); });
-            menu.Items.Add("重新啟動", null, delegate { HostProgram.Restart(server); });
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("結束 Remote Control", null, delegate { ExitApp(); });
+            BuildMenu();
             IntPtr force = menu.Handle; // 建立 handle，背景执行绪才能 BeginInvoke
 
             icon.ContextMenuStrip = menu;
@@ -63,10 +42,56 @@ namespace RemoteControl
             };
         }
 
+        string lastIp;
+
+        /// <summary>建立（或依目前語言重建）右鍵選單。</summary>
+        void BuildMenu()
+        {
+            menu.Items.Clear();
+            disconnectItem.Text = L.T("斷開目前連線", "Disconnect current session");
+            menu.Items.Add(statusItem);
+            ToolStripMenuItem adminItem = new ToolStripMenuItem(Autostart.IsAdmin()
+                ? L.T("權限：系統管理員 ✔", "Privilege: Administrator ✔")
+                : L.T("權限：一般 ⚠ 無法操作系統管理員視窗（請重跑 install-host.cmd）", "Privilege: standard ⚠ cannot control admin windows (re-run install-host.cmd)"));
+            adminItem.Enabled = false;
+            menu.Items.Add(adminItem);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(disconnectItem);
+            menu.Items.Add(L.T("立即黑屏（保持可連線）", "Black screen now (stay online)"), null, delegate
+            {
+                // 讓點選單的這次滑鼠動作先過去，再進入黑屏
+                System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+                t.Interval = 1500;
+                t.Tick += delegate { t.Stop(); t.Dispose(); if (!server.HasSession) PrivacyOverlay.EnterStandbyBlack(); };
+                t.Start();
+            });
+            menu.Items.Add(L.T("修改密碼 / 連接埠…", "Change password / port..."), null, delegate { ChangeSettings(); });
+            menu.Items.Add(L.T("喚醒通知（Telegram）…", "Wake notification (Telegram)..."), null, delegate { using (TelegramForm f = new TelegramForm()) f.ShowDialog(); });
+            menu.Items.Add(L.T("查看連線紀錄", "View connection log"), null, delegate { OpenLog(); });
+            ToolStripMenuItem lang = new ToolStripMenuItem("語言 / Language");
+            ToolStripMenuItem zh = new ToolStripMenuItem("中文"), en = new ToolStripMenuItem("English");
+            zh.Checked = !L.En; en.Checked = L.En;
+            zh.Click += delegate { SwitchLanguage(false); };
+            en.Click += delegate { SwitchLanguage(true); };
+            lang.DropDownItems.Add(zh); lang.DropDownItems.Add(en);
+            menu.Items.Add(lang);
+            menu.Items.Add(L.T("重新啟動", "Restart"), null, delegate { HostProgram.Restart(server); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(L.T("結束 Remote Control", "Exit Remote Control"), null, delegate { ExitApp(); });
+        }
+
+        void SwitchLanguage(bool en)
+        {
+            L.Set(en);
+            // 選單正在關閉中，等它關完再重建
+            menu.BeginInvoke((MethodInvoker)delegate { BuildMenu(); SetStatus(lastIp); });
+        }
+
         void SetStatus(string ip)
         {
+            lastIp = ip;
             bool active = ip != null;
-            string text = active ? "連線中：" + ip : "等待連線（埠 " + port + "）";
+            string text = active ? L.T("連線中：", "Connected: ") + ip : L.T("等待連線（埠 ", "Waiting for connection (port ") + port + L.T("）", ")");
             statusItem.Text = text;
             disconnectItem.Enabled = active;
             icon.Icon = active ? activeIcon : idleIcon;
@@ -82,7 +107,7 @@ namespace RemoteControl
                 f.ShowDialog();
                 if (!f.Saved) return;
             }
-            MessageBox.Show("設定已儲存，主機將重新啟動讓新設定生效。", "Remote Control");
+            MessageBox.Show(L.T("設定已儲存，主機將重新啟動讓新設定生效。", "Settings saved. The host will restart to apply them."), "Remote Control");
             icon.Visible = false;
             HostProgram.Restart(server);
         }
@@ -96,7 +121,7 @@ namespace RemoteControl
 
         void ExitApp()
         {
-            if (MessageBox.Show("結束後就無法從遠端連到這台電腦，\r\n直到下次登入 Windows（或手動打開 RCHost.exe）。\r\n\r\n確定要結束嗎？",
+            if (MessageBox.Show(L.T("結束後就無法從遠端連到這台電腦，\r\n直到下次登入 Windows（或手動打開 RCHost.exe）。\r\n\r\n確定要結束嗎？", "After exiting, this PC cannot be reached remotely\r\nuntil you sign in to Windows again (or start RCHost.exe manually).\r\n\r\nExit anyway?"),
                     "Remote Control", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             server.StopListening();
             PrivacyOverlay.Hide();

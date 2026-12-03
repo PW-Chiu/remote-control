@@ -1,4 +1,4 @@
-// 遠端麥克風開啟時，自動把被控端的「預設麥克風」切到 CABLE Output；關閉或斷線時切回原本的麥克風。
+﻿// 遠端麥克風開啟時，自動把被控端的「預設麥克風」切到 CABLE Output；關閉或斷線時切回原本的麥克風。
 // Windows 沒有公開「設定預設音訊裝置」的 API，這裡用系統內部的 IPolicyConfig（音效切換小工具都用這個）。
 using System;
 using System.IO;
@@ -138,7 +138,7 @@ namespace RemoteControl
                     string target = null;
                     foreach (string[] dev in List())
                         if (dev[1].IndexOf(nameContains, StringComparison.OrdinalIgnoreCase) >= 0) { target = dev[0]; break; }
-                    if (target == null) return "找不到錄音裝置「" + nameContains + "」";
+                    if (target == null) return L.T("找不到錄音裝置「", "Recording device not found: \"") + nameContains + L.T("」", "\"");
                     if (saved == null)
                     {
                         string[] prev = new string[Roles.Length];
@@ -147,9 +147,9 @@ namespace RemoteControl
                         saved = prev;
                         File.WriteAllLines(SaveFile, saved);
                     }
-                    return SetDefault(target) ? null : "無法切換預設麥克風";
+                    return SetDefault(target) ? null : L.T("無法切換預設麥克風", "Cannot switch the default microphone");
                 }
-                catch (Exception ex) { return "無法切換預設麥克風：" + ex.Message; }
+                catch (Exception ex) { return L.T("無法切換預設麥克風：", "Cannot switch the default microphone: ") + ex.Message; }
             }
         }
 

@@ -232,7 +232,7 @@ namespace RemoteControl
             }
             catch (Exception ex)
             {
-                Fail("寫入檔案失敗：" + ex.Message);
+                Fail(L.T("寫入檔案失敗：", "Failed to write file: ") + ex.Message);
                 return true;
             }
             return false;

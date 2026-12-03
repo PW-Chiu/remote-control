@@ -14,9 +14,9 @@ if (-not (Test-Path $wpf)) { $wpf = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30
 $uia = "/lib:$wpf", '/r:UIAutomationClient.dll', '/r:UIAutomationTypes.dll', '/r:WindowsBase.dll'
 $common = '/nologo', '/optimize+', '/target:winexe', '/platform:anycpu', '/codepage:65001', "/win32icon:$root\assets\app.ico"
 
-& $csc @common @refs "/out:$hostOut\RCHost.exe" "/resource:$root\src\Web\web.html,web.html" "/resource:$root\assets\web-icon.png,web-icon.png" "$root\src\Host\WebServer.cs" "$root\src\Common\Protocol.cs" "$root\src\Common\FileTransfer.cs" "$root\src\Common\Audio.cs" "$root\src\Host\Host.cs" "$root\src\Host\Privacy.cs" "$root\src\Host\Tray.cs" "$root\src\Host\Standby.cs" "$root\src\Host\Autostart.cs" "$root\src\Host\MicSwitch.cs" "$root\src\Host\Caret.cs" "$root\src\Host\Dxgi.cs" "$root\src\Host\CursorImage.cs" "$root\src\Host\Camera.cs" "$root\src\Host\Telegram.cs" @uia
+& $csc @common @refs "/out:$hostOut\RCHost.exe" "/resource:$root\src\Web\web.html,web.html" "/resource:$root\assets\web-icon.png,web-icon.png" "$root\src\Host\WebServer.cs" "$root\src\Common\Lang.cs" "$root\src\Common\Protocol.cs" "$root\src\Common\FileTransfer.cs" "$root\src\Common\Audio.cs" "$root\src\Host\Host.cs" "$root\src\Host\Privacy.cs" "$root\src\Host\Tray.cs" "$root\src\Host\Standby.cs" "$root\src\Host\Autostart.cs" "$root\src\Host\MicSwitch.cs" "$root\src\Host\Caret.cs" "$root\src\Host\Dxgi.cs" "$root\src\Host\CursorImage.cs" "$root\src\Host\Camera.cs" "$root\src\Host\Telegram.cs" @uia
 if ($LASTEXITCODE -ne 0) { throw 'RCHost 编译失败' }
-& $csc @common @refs "/out:$clientOut\RCClient.exe" "$root\src\Common\Protocol.cs" "$root\src\Common\FileTransfer.cs" "$root\src\Common\Audio.cs" "$root\src\Client\Client.cs"
+& $csc @common @refs "/out:$clientOut\RCClient.exe" "$root\src\Common\Lang.cs" "$root\src\Common\Protocol.cs" "$root\src\Common\FileTransfer.cs" "$root\src\Common\Audio.cs" "$root\src\Client\Client.cs"
 if ($LASTEXITCODE -ne 0) { throw 'RCClient 编译失败' }
 
 Copy-Item "$root\scripts\*" $hostOut -Force

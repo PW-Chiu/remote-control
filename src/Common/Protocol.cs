@@ -1,4 +1,4 @@
-// 共用：协议常量、密钥推导、加密通道 (C# 5, .NET Framework 4.7.2+)
+﻿// 共用：协议常量、密钥推导、加密通道 (C# 5, .NET Framework 4.7.2+)
 using System;
 using System.IO;
 using System.Net.Sockets;
@@ -78,7 +78,7 @@ namespace RemoteControl
             while (count > 0)
             {
                 int n = s.Read(buf, off, count);
-                if (n <= 0) throw new EndOfStreamException("连线已关闭");
+                if (n <= 0) throw new EndOfStreamException(L.T("连线已关闭", "Connection closed"));
                 off += n; count -= n;
             }
         }
@@ -167,7 +167,7 @@ namespace RemoteControl
         {
             NetworkStream ns = tcp.GetStream();
             byte[] hello = Proto.ReadBytes(ns, 40);
-            if (!Proto.FixedEquals(hello, 0, Proto.Magic, 4)) throw new IOException("对方不是 Remote Control 主机（或版本不符）");
+            if (!Proto.FixedEquals(hello, 0, Proto.Magic, 4)) throw new IOException(L.T("对方不是 Remote Control 主机（或版本不符）", "The other side is not a Remote Control host (or the version does not match)"));
             byte[] salt = new byte[16]; Buffer.BlockCopy(hello, 4, salt, 0, 16);
             int iterations = Proto.GetBE(hello, 20);
             if (iterations < 10000 || iterations > 5000000) throw new IOException("主机参数异常");
@@ -183,9 +183,9 @@ namespace RemoteControl
 
             byte[] proofS;
             try { proofS = Proto.ReadBytes(ns, 32); }
-            catch (IOException) { throw new AuthException("密码错误（或此 IP 因多次输错被暂时封锁）"); }
+            catch (IOException) { throw new AuthException(L.T("密码错误（或此 IP 因多次输错被暂时封锁）", "Wrong password (or this IP is temporarily blocked after too many attempts)")); }
             if (!Proto.FixedEquals(proofS, 0, Proto.Hmac(key, "auth-s", sn, cn), 32))
-                throw new AuthException("主机身份验证失败，可能遭到中间人攻击");
+                throw new AuthException(L.T("主机身份验证失败，可能遭到中间人攻击", "Host verification failed, possible man-in-the-middle attack"));
             return new SecureChannel(tcp, ns, key, sn, cn, false);
         }
 

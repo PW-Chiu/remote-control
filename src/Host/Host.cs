@@ -130,7 +130,7 @@ namespace RemoteControl
         // 網頁版預設只接受 Tailscale 連線（密碼走 Tailscale 的加密通道）；1 = 也接受區域網路
         public bool WebAllowLan;
         // 收到的檔案存放位置（可在 host.ini 加 Inbox=路徑 自訂）
-        public string Inbox = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "遠端傳來的檔案");
+        public string Inbox = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), L.T("遠端傳來的檔案", "Files from remote"));
 
         public static HostConfig Load(string path)
         {
@@ -151,7 +151,7 @@ namespace RemoteControl
                 else if (k == "webport") c.WebPort = int.Parse(v);
                 else if (k == "weballowlan") c.WebAllowLan = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase);
             }
-            if (c.Salt == null || c.Salt.Length != 16 || prot == null) throw new InvalidDataException("host.ini 不完整，请执行 RCHost.exe --setup");
+            if (c.Salt == null || c.Salt.Length != 16 || prot == null) throw new InvalidDataException(L.T("host.ini 不完整，请执行 RCHost.exe --setup", "host.ini is incomplete, please run RCHost.exe --setup"));
             // 金钥用 Windows DPAPI 加密保存，只有同一个 Windows 帐号能解开
             c.Key = ProtectedData.Unprotect(prot, c.Salt, DataProtectionScope.CurrentUser);
             return c;
@@ -976,8 +976,8 @@ namespace RemoteControl
                 string err;
                 int dev = MicPlayer.FindCable(Audio.CableName);
                 if (dev < 0)
-                    err = "被控端還沒安裝 VB-Audio Virtual Cable（虛擬麥克風驅動程式），收不到聲音。\r\n" +
-                          "請在被控端安裝後重新開機（不用改預設麥克風，程式會自動切換）。";
+                    err = L.T("被控端還沒安裝 VB-Audio Virtual Cable（虛擬麥克風驅動程式），收不到聲音。\r\n", "VB-Audio Virtual Cable (virtual microphone driver) is not installed on the remote PC, so it cannot receive audio.\r\n") +
+                          L.T("請在被控端安裝後重新開機（不用改預設麥克風，程式會自動切換）。", "Install it on the remote PC and restart (no need to change the default microphone; it switches automatically).");
                 else
                 {
                     mic = new MicPlayer();
@@ -992,7 +992,7 @@ namespace RemoteControl
                     if (sw != null)
                     {
                         Log.Write("麥克風切換: " + sw);
-                        note = "聲音已送到被控端，但無法自動切換預設麥克風（" + sw + "）。\r\n請在被控端的程式裡手動選擇「CABLE Output」當麥克風。";
+                        note = L.T("聲音已送到被控端，但無法自動切換預設麥克風（", "Audio is reaching the remote PC, but the default microphone could not be switched automatically (") + sw + L.T("）。\r\n請在被控端的程式裡手動選擇「CABLE Output」當麥克風。", "). \r\nPlease select \"CABLE Output\" as the microphone in the remote app.");
                     }
                 }
                 string msg = err ?? note ?? "";
@@ -1035,7 +1035,7 @@ namespace RemoteControl
         {
             if (downSender != null)
             {
-                ch.Send(FileMsg.Str(FileMsg.Cancel, "已經有一個下載正在進行"));
+                ch.Send(FileMsg.Str(FileMsg.Cancel, L.T("已經有一個下載正在進行", "A download is already in progress")));
                 return;
             }
             List<string> paths = new List<string>();
@@ -1048,8 +1048,8 @@ namespace RemoteControl
             if (files == null || files.Count == 0)
             {
                 ch.Send(FileMsg.Str(FileMsg.Cancel, paths.Count == 0
-                    ? "遠端剪貼簿裡沒有檔案。\r\n\r\n請先在遠端的檔案總管選取檔案或資料夾、按 Ctrl+C，\r\n再按「下載遠端檔案」。"
-                    : "選取的資料夾是空的"));
+                    ? L.T("遠端剪貼簿裡沒有檔案。\r\n\r\n請先在遠端的檔案總管選取檔案或資料夾、按 Ctrl+C，\r\n再按「下載遠端檔案」。", "There are no files on the remote clipboard.\r\n\r\nSelect files or folders in File Explorer on the remote PC, press Ctrl+C,\r\nthen click \"Download remote files\".")
+                    : L.T("選取的資料夾是空的", "The selected folder is empty")));
                 return;
             }
             FileSender s = new FileSender(ch, files);
@@ -1311,7 +1311,7 @@ namespace RemoteControl
 
         public SetupForm()
         {
-            Text = "Remote Control 主机设定";
+            Text = L.T("Remote Control 主机设定", "Remote Control - Host settings");
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false;
@@ -1323,17 +1323,17 @@ namespace RemoteControl
             int existingPort = Proto.DefaultPort;
             try { if (File.Exists(HostProgram.ConfigPath)) existingPort = HostConfig.Load(HostProgram.ConfigPath).Port; } catch { }
 
-            AddRow("连接埠:", port, 15); port.Text = existingPort.ToString();
-            AddRow("连线密码:", pw1, 50); pw1.UseSystemPasswordChar = true;
-            AddRow("确认密码:", pw2, 85); pw2.UseSystemPasswordChar = true;
+            AddRow(L.T("连接埠:", "Port:"), port, 15); port.Text = existingPort.ToString();
+            AddRow(L.T("连线密码:", "Password:"), pw1, 50); pw1.UseSystemPasswordChar = true;
+            AddRow(L.T("确认密码:", "Confirm:"), pw2, 85); pw2.UseSystemPasswordChar = true;
 
-            autostart.Text = "Windows 登入后自动在背景启动";
+            autostart.Text = L.T("Windows 登入后自动在背景启动", "Start automatically at Windows sign-in");
             autostart.Location = new Point(110, 120); autostart.AutoSize = true;
             autostart.Checked = !File.Exists(HostProgram.ConfigPath) || Autostart.IsEnabled();
             Controls.Add(autostart);
 
             Button ok = new Button();
-            ok.Text = "储存"; ok.Location = new Point(250, 160); ok.Size = new Size(90, 30);
+            ok.Text = L.T("储存", "Save"); ok.Location = new Point(250, 160); ok.Size = new Size(90, 30);
             ok.Click += delegate { Save(); };
             Controls.Add(ok);
             AcceptButton = ok;
@@ -1350,9 +1350,9 @@ namespace RemoteControl
         void Save()
         {
             int p;
-            if (!int.TryParse(port.Text.Trim(), out p) || p < 1 || p > 65535) { MessageBox.Show(this, "连接埠必须是 1-65535"); return; }
-            if (pw1.Text.Length < 8) { MessageBox.Show(this, "密码至少 8 个字元（会暴露在网际网路上，建议 12 字元以上）"); return; }
-            if (pw1.Text != pw2.Text) { MessageBox.Show(this, "两次密码不一致"); return; }
+            if (!int.TryParse(port.Text.Trim(), out p) || p < 1 || p > 65535) { MessageBox.Show(this, L.T("连接埠必须是 1-65535", "Port must be 1-65535")); return; }
+            if (pw1.Text.Length < 8) { MessageBox.Show(this, L.T("密码至少 8 个字元（会暴露在网际网路上，建议 12 字元以上）", "Password must be at least 8 characters (12+ recommended, since it may be exposed to the internet)")); return; }
+            if (pw1.Text != pw2.Text) { MessageBox.Show(this, L.T("两次密码不一致", "Passwords do not match")); return; }
             Cursor = Cursors.WaitCursor;
             try
             {
@@ -1360,11 +1360,11 @@ namespace RemoteControl
                 string note = Autostart.Set(autostart.Checked);
                 if (note != null) MessageBox.Show(this, note, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-            catch (Exception ex) { Cursor = Cursors.Default; MessageBox.Show(this, "储存失败: " + ex.Message); return; }
+            catch (Exception ex) { Cursor = Cursors.Default; MessageBox.Show(this, L.T("储存失败: ", "Save failed: ") + ex.Message); return; }
             Cursor = Cursors.Default;
             Saved = true;
             if (!FromTray)
-                MessageBox.Show(this, "设定已储存。\r\n若主机程式已在执行，请在右下角图示选「重新启动」让新密码生效。", Text);
+                MessageBox.Show(this, L.T("设定已储存。\r\n若主机程式已在执行，请在右下角图示选「重新启动」让新密码生效。", "Settings saved.\r\nIf the host is already running, choose \"Restart\" from the tray icon to apply the new password."), Text);
             Close();
         }
     }

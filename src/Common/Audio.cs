@@ -1,4 +1,4 @@
-// 麥克風轉送：控制端錄音（WaveIn），被控端播放到 VB-Audio Virtual Cable（WaveOut），
+﻿// 麥克風轉送：控制端錄音（WaveIn），被控端播放到 VB-Audio Virtual Cable（WaveOut），
 // 被控端的程式再從「CABLE Output」這個錄音裝置收到聲音，就像接了一支麥克風。
 // 使用 Windows 內建的 WinMM，不需要額外的函式庫。
 using System;
@@ -104,7 +104,7 @@ namespace RemoteControl
         {
             Audio.WAVEFORMATEX f = Audio.Format();
             int rc = waveInOpen(out hIn, -1, ref f, IntPtr.Zero, IntPtr.Zero, 0); // WAVE_MAPPER、不使用回呼（輪詢）
-            if (rc != 0) return "無法開啟麥克風（錯誤 " + rc + "）。請確認這台電腦有麥克風，並在 Windows 隱私權設定允許桌面應用程式使用麥克風。";
+            if (rc != 0) return L.T("無法開啟麥克風（錯誤 ", "Cannot open the microphone (error ") + rc + L.T("）。請確認這台電腦有麥克風，並在 Windows 隱私權設定允許桌面應用程式使用麥克風。", "). Make sure this PC has a microphone and that desktop apps may use it in Windows privacy settings.");
             hdrs = new IntPtr[6];
             for (int i = 0; i < hdrs.Length; i++)
             {
@@ -191,7 +191,7 @@ namespace RemoteControl
         {
             Audio.WAVEFORMATEX f = Audio.Format();
             int rc = waveOutOpen(out hOut, dev, ref f, IntPtr.Zero, IntPtr.Zero, 0);
-            if (rc != 0) return "無法開啟虛擬麥克風裝置（錯誤 " + rc + "）";
+            if (rc != 0) return L.T("無法開啟虛擬麥克風裝置（錯誤 ", "Cannot open the virtual microphone device (error ") + rc + L.T("）", ")");
             for (int i = 0; i < Slots; i++) hdrs[i] = Audio.AllocHeader(SlotBytes);
             return null;
         }

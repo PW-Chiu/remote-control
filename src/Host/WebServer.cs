@@ -1,4 +1,4 @@
-// 網頁版（iPad / 任何瀏覽器）：在 Port+1 提供一個網頁，網頁用 WebSocket 連回來，
+﻿// 網頁版（iPad / 任何瀏覽器）：在 Port+1 提供一個網頁，網頁用 WebSocket 連回來，
 // 之後的訊息格式跟 RCClient 完全一樣，所以 HostSession 不用改。
 // 只接受 Tailscale（100.64.0.0/10、fd7a:115c:a1e0::/48）與本機連線：瀏覽器在 http 網頁上
 // 不能用加密 API，所以由 Tailscale 的加密通道保護密碼與畫面。
@@ -116,7 +116,7 @@ namespace RemoteControl
                 if (addr == null || !Allowed(addr))
                 {
                     Reply(ns, "403 Forbidden", "text/plain; charset=utf-8",
-                        Encoding.UTF8.GetBytes("Remote Control 网页版只接受 Tailscale 连线。\n请在 iPad 安装 Tailscale 并登入，再用 Tailscale IP（100.x.x.x）打开这个网页。"));
+                        Encoding.UTF8.GetBytes("Remote Control 网页版只接受 Tailscale 连线。\n请在 iPad 安装 Tailscale 并登入，再用 Tailscale IP（100.x.x.x）打开这个网页。\n\nRemote Control web client only accepts Tailscale connections.\nInstall and sign in to Tailscale on your iPad, then open this page with the Tailscale IP (100.x.x.x)."));
                     c.Close(); return;
                 }
 
@@ -138,7 +138,7 @@ namespace RemoteControl
                     Reply(ns, "200 OK", "image/png", Resource("web-icon.png"));
                 else if (path == "/manifest.json")
                     Reply(ns, "200 OK", "application/manifest+json; charset=utf-8", Encoding.UTF8.GetBytes(
-                        "{\"name\":\"远端电脑\",\"short_name\":\"远端电脑\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\"," +
+                        "{\"name\":\"" + L.T("远端电脑", "Remote PC") + "\",\"short_name\":\"" + L.T("远端电脑", "Remote PC") + "\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\"," +
                         "\"background_color\":\"#000000\",\"theme_color\":\"#000000\"," +
                         "\"icons\":[{\"src\":\"/icon.png\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}"));
                 else

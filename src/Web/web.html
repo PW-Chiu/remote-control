@@ -83,22 +83,23 @@
 
 <div id="login">
   <div class="card">
-    <h1>远端电脑</h1>
+    <h1 data-en="Remote PC">远端电脑</h1>
     <div class="sub" id="hostLabel"></div>
-    <input type="password" id="pw" placeholder="连线密码" autocomplete="current-password">
-    <label class="check"><input type="checkbox" id="remember"> 记住密码（只存在这台 iPad）</label>
-    <label class="check"><input type="checkbox" id="privacy"> 隐私模式（远端萤幕全黑）</label>
-    <label class="check"><input type="checkbox" id="offOnExit"> 断开后黑屏待命</label>
-    <button class="primary" id="go">连线</button>
+    <input type="password" id="pw" placeholder="连线密码" data-en-ph="Password" autocomplete="current-password">
+    <label class="check"><input type="checkbox" id="remember"> <span data-en="Remember password (on this iPad only)">记住密码（只存在这台 iPad）</span></label>
+    <label class="check"><input type="checkbox" id="privacy"> <span data-en="Privacy mode (remote screen black)">隐私模式（远端萤幕全黑）</span></label>
+    <label class="check"><input type="checkbox" id="offOnExit"> <span data-en="Black screen standby after disconnect">断开后黑屏待命</span></label>
+    <button class="primary" id="go" data-en="Connect">连线</button>
     <div id="loginMsg"></div>
-    <div class="hint">提示：在 Safari 按「分享 → 加入主画面」，之后从主画面打开就是全屏，像 App 一样。</div>
+    <button id="langBtn" style="margin-top:12px;background:none;border:none;color:var(--accent);font-size:15px">English</button>
+    <div class="hint" data-en="Tip: in Safari tap Share → Add to Home Screen, then open it from the Home Screen for full screen, like an app.">提示：在 Safari 按「分享 → 加入主画面」，之后从主画面打开就是全屏，像 App 一样。</div>
   </div>
 </div>
 
 <div id="stage">
   <canvas id="screen"></canvas>
   <canvas id="rcur"></canvas>
-  <div id="wait">等待画面…</div>
+  <div id="wait" data-en="Waiting for screen...">等待画面…</div>
 </div>
 <button id="fab" aria-label="选单">☰</button>
 <button id="kbBtn" aria-label="键盘">⌨</button>
@@ -109,34 +110,35 @@
   <button data-vk="37" data-ext="1">←</button><button data-vk="38" data-ext="1">↑</button><button data-vk="40" data-ext="1">↓</button><button data-vk="39" data-ext="1">→</button>
   <button data-vk="8">⌫</button><button data-vk="46" data-ext="1">Del</button><button data-vk="13">Enter</button>
   <button data-vk="36" data-ext="1">Home</button><button data-vk="35" data-ext="1">End</button>
-  <button id="kbHide">收起</button>
+  <button id="kbHide" data-en="Hide">收起</button>
 </div>
 <div id="menu">
-  <div class="row"><span>触控方式</span>
-    <div class="seg" id="modeSeg"><button data-m="pad">触控板</button><button data-m="direct">直接点</button></div></div>
-  <div class="row"><span>画质</span>
-    <select id="quality"><option value="35">流畅</option><option value="55">一般</option><option value="75">清晰</option><option value="90">最清晰</option></select></div>
-  <div class="row"><span>隐私模式</span><input type="checkbox" id="privacy2" style="width:22px;height:22px;accent-color:var(--accent)"></div>
+  <div class="row"><span data-en="Touch mode">触控方式</span>
+    <div class="seg" id="modeSeg"><button data-m="pad" data-en="Trackpad">触控板</button><button data-m="direct" data-en="Direct">直接点</button></div></div>
+  <div class="row"><span data-en="Quality">画质</span>
+    <select id="quality"><option value="35" data-en="Smooth">流畅</option><option value="55" data-en="Normal">一般</option><option value="75" data-en="Sharp">清晰</option><option value="90" data-en="Sharpest">最清晰</option></select></div>
+  <div class="row"><span data-en="Privacy mode">隐私模式</span><input type="checkbox" id="privacy2" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="btns">
-    <button id="fit">还原缩放</button>
-    <button id="fs">全屏</button>
-    <button id="disc" class="danger" style="grid-column:span 2">断开</button>
+    <button id="fit" data-en="Reset zoom">还原缩放</button>
+    <button id="fs" data-en="Full screen">全屏</button>
+    <button id="disc" class="danger" style="grid-column:span 2" data-en="Disconnect">断开</button>
   </div>
+  <button id="langBtn2" style="width:100%;margin-top:10px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#232831">English</button>
   <div id="help"></div>
 </div>
 <div id="toast"></div>
 <div id="guide">
   <div class="card">
-    <h1>真正的全屏</h1>
-    <div class="sub">Safari 的全屏在往下滑时会被系统自动退出，网页无法阻止。请改用「加入主画面」，从主画面打开就没有网址列，往下滑也不会退出：</div>
+    <h1 data-en="Real full screen">真正的全屏</h1>
+    <div class="sub" data-en="Safari's full screen exits when you swipe down, and web pages cannot prevent it. Use Add to Home Screen instead: opened from the Home Screen there is no address bar and swiping down does not exit:">Safari 的全屏在往下滑时会被系统自动退出，网页无法阻止。请改用「加入主画面」，从主画面打开就没有网址列，往下滑也不会退出：</div>
     <ol>
-      <li>点 Safari 网址列右边的 <b>分享</b> 按钮（方框加向上箭头）</li>
-      <li>选 <b>加入主画面</b> → <b>加入</b></li>
-      <li>之后从主画面的 <b>远端电脑</b> 图示打开（第一次要重新输入密码）</li>
+      <li data-en="Tap the &lt;b&gt;Share&lt;/b&gt; button (square with up arrow) next to Safari's address bar">点 Safari 网址列右边的 <b>分享</b> 按钮（方框加向上箭头）</li>
+      <li data-en="Choose &lt;b&gt;Add to Home Screen&lt;/b&gt; → &lt;b&gt;Add&lt;/b&gt;">选 <b>加入主画面</b> → <b>加入</b></li>
+      <li data-en="Then open the &lt;b&gt;Remote PC&lt;/b&gt; icon from the Home Screen (enter the password again the first time)">之后从主画面的 <b>远端电脑</b> 图示打开（第一次要重新输入密码）</li>
     </ol>
-    <div class="sub">小提醒：从萤幕最上缘或最下缘往内滑仍是 iPad 的系统手势（控制中心、回主画面），操作时离边缘远一点即可。</div>
-    <button class="primary" id="guideOk">知道了</button>
-    <button id="guideFs" style="width:100%;margin-top:10px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#232831">仍使用 Safari 全屏</button>
+    <div class="sub" data-en="Note: swiping in from the very top or bottom edge is still an iPad system gesture (Control Center, Home), so stay a little away from the edges.">小提醒：从萤幕最上缘或最下缘往内滑仍是 iPad 的系统手势（控制中心、回主画面），操作时离边缘远一点即可。</div>
+    <button class="primary" id="guideOk" data-en="Got it">知道了</button>
+    <button id="guideFs" style="width:100%;margin-top:10px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#232831" data-en="Use Safari full screen anyway">仍使用 Safari 全屏</button>
   </div>
 </div>
 
@@ -148,6 +150,27 @@ var store = {
   get: function (k, d) { try { var v = localStorage.getItem('rc.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
   set: function (k, v) { try { localStorage.setItem('rc.' + k, JSON.stringify(v)); } catch (e) {} }
 };
+var lang = store.get('lang', /^zh/i.test(navigator.language || '') ? 'zh' : 'en');
+function T(zh, en) { return lang === 'en' ? en : zh; }
+function applyLang() {
+  var a = document.querySelectorAll('[data-en]');
+  for (var i = 0; i < a.length; i++) {
+    var el = a[i];
+    if (el.getAttribute('data-zh') === null) el.setAttribute('data-zh', el.innerHTML);
+    el.innerHTML = lang === 'en' ? el.getAttribute('data-en') : el.getAttribute('data-zh');
+  }
+  var p = document.querySelectorAll('[data-en-ph]');
+  for (var j = 0; j < p.length; j++) {
+    if (p[j].getAttribute('data-zh-ph') === null) p[j].setAttribute('data-zh-ph', p[j].placeholder);
+    p[j].placeholder = lang === 'en' ? p[j].getAttribute('data-en-ph') : p[j].getAttribute('data-zh-ph');
+  }
+  $('langBtn').textContent = $('langBtn2').textContent = lang === 'en' ? '中文' : 'English';
+  document.title = T('远端电脑', 'Remote PC');
+  document.documentElement.lang = lang === 'en' ? 'en' : 'zh';
+  $('fab').setAttribute('aria-label', T('选单', 'Menu')); $('kbBtn').setAttribute('aria-label', T('键盘', 'Keyboard'));
+  if (window.HELP_EN && prefs) setMode(prefs.mode);
+}
+function toggleLang() { lang = lang === 'en' ? 'zh' : 'en'; store.set('lang', lang); applyLang(); }
 var prefs = {
   mode: store.get('mode', 'pad'), quality: store.get('quality', 55),
   privacy: store.get('privacy', true), offOnExit: store.get('offOnExit', true)
@@ -160,6 +183,9 @@ var canvas = $('screen'), stage = $('stage');
 
 // ---------- 登入 ----------
 $('hostLabel').textContent = location.host;
+applyLang();
+$('langBtn').addEventListener('click', toggleLang);
+$('langBtn2').addEventListener('click', toggleLang);
 $('privacy').checked = prefs.privacy;
 $('offOnExit').checked = prefs.offOnExit;
 var savedPw = store.get('pw', null);
@@ -169,11 +195,11 @@ $('go').addEventListener('click', connect);
 
 function connect() {
   var pw = $('pw').value;
-  if (!pw) { $('loginMsg').textContent = '请输入密码'; return; }
+  if (!pw) { $('loginMsg').textContent = T('请输入密码', 'Please enter the password'); return; }
   prefs.privacy = $('privacy').checked; prefs.offOnExit = $('offOnExit').checked;
   store.set('privacy', prefs.privacy); store.set('offOnExit', prefs.offOnExit);
   if ($('remember').checked) store.set('pw', pw); else store.set('pw', null);
-  $('go').disabled = true; $('loginMsg').textContent = '连线中…';
+  $('go').disabled = true; $('loginMsg').textContent = T('连线中…', 'Connecting...');
   var authed = false;
   wantClose = false;
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
@@ -182,8 +208,8 @@ function connect() {
   ws.onmessage = function (e) {
     if (typeof e.data === 'string') {
       if (e.data === 'ok') { authed = true; startSession(); }
-      else if (e.data === 'bad') fail('密码错误');
-      else if (e.data === 'banned') fail('输错太多次，这个 IP 被暂时封锁 10 分钟');
+      else if (e.data === 'bad') fail(T('密码错误', 'Wrong password'));
+      else if (e.data === 'banned') fail(T('输错太多次，这个 IP 被暂时封锁 10 分钟', 'Too many wrong attempts. This IP is blocked for 10 minutes'));
       return;
     }
     var buf = e.data;
@@ -191,8 +217,8 @@ function connect() {
   };
   ws.onclose = function () {
     var was = authed; ws = null;
-    if (was) endSession(wantClose ? '' : '连线已中断');
-    else if ($('go').disabled) fail('连不上主机');
+    if (was) endSession(wantClose ? '' : T('连线已中断', 'Connection lost'));
+    else if ($('go').disabled) fail(T('连不上主机', 'Cannot reach the host'));
   };
 }
 
@@ -572,6 +598,10 @@ stage.addEventListener('wheel', function (e) {
 }, { passive: false });
 
 // ---------- 选单 ----------
+var HELP_EN = {
+  pad: 'One finger: move pointer<br>Tap: left click　Double tap: double click<br>Tap then hold and drag: drag<br>Two-finger tap: right click　Two-finger swipe: scroll<br>Pinch: zoom (when zoomed, pinch-hold to pan)',
+  direct: 'Tap where you want to click; one-finger drag = left-button drag<br>Long press: right click　Two-finger tap: right click<br>Two-finger swipe: scroll<br>Pinch: zoom (when zoomed, pinch-hold to pan)'
+};
 var HELP = {
   pad: '单指滑动：移动游标<br>点一下：左键　点两下：双击<br>点一下后马上按住拖：拖曳<br>两指点一下：右键　两指滑动：卷动<br>两指捏合：放大缩小（放大后两指捏住可移动画面）',
   direct: '点哪里就点哪里，单指拖曳 = 按住左键拖<br>长按：右键　两指点一下：右键<br>两指滑动：卷动<br>两指捏合：放大缩小（放大后两指捏住可移动画面）'
@@ -580,7 +610,7 @@ function setMode(m) {
   prefs.mode = m; store.set('mode', m);
   var bs = $('modeSeg').querySelectorAll('button');
   for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute('data-m') === m ? 'on' : '';
-  $('help').innerHTML = HELP[m] + '<br>接滑鼠或巧控板也可以直接用。<br>⌨ 键盘：可用中文输入法；下方列的 Ctrl/Alt/Shift/Win 按一下亮起，再按下一个键就是组合键（Win 亮起时再按一次 = 开始功能表）。实体键盘的 ⌘ 当 Ctrl 用。';
+  $('help').innerHTML = lang === 'en' ? HELP_EN[m] + '<br>A mouse or trackpad also works directly.<br>⌨ Keyboard: any input method works; tap Ctrl/Alt/Shift/Win in the bar to latch it, then press the next key for a shortcut (tap Win again = Start menu). On a hardware keyboard ⌘ acts as Ctrl.' : HELP[m] + '<br>接滑鼠或巧控板也可以直接用。<br>⌨ 键盘：可用中文输入法；下方列的 Ctrl/Alt/Shift/Win 按一下亮起，再按下一个键就是组合键（Win 亮起时再按一次 = 开始功能表）。实体键盘的 ⌘ 当 Ctrl 用。';
 }
 $('modeSeg').addEventListener('click', function (e) { var m = e.target.getAttribute('data-m'); if (m) setMode(m); });
 $('fab').addEventListener('click', function () {

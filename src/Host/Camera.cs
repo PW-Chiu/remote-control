@@ -164,22 +164,117 @@ namespace RemoteControl
 
         static void Check(int hr, string what)
         {
-            if (hr < 0) throw new Exception(what + " 失敗 (0x" + hr.ToString("X8") + ")" +
-                (hr == unchecked((int)0x80070005) ? "：Windows 設定 → 隱私權 → 相機，請開啟「允許桌面應用程式存取相機」" : ""));
+            if (hr < 0) throw new Exception(what + L.T(" 失敗 (0x", " failed (0x") + hr.ToString("X8") + ")" +
+                (hr == unchecked((int)0x80070005) ? L.T("：Windows 設定 → 隱私權 → 相機，請開啟「允許桌面應用程式存取相機」", ": in Windows Settings → Privacy → Camera, turn on \"Allow desktop apps to access your camera\"") : ""));
         }
 
-        /// <summary>拍一張 JPEG。warmupMs：先讓相機自動曝光穩定一下再取最後一張。失敗時丟出例外（訊息可直接給使用者看）。</summary>
+        // ---- 相機的「自動曝光優先」（IAMCameraControl / KSPROPERTY_CAMERACONTROL_AUTO_EXPOSURE_PRIORITY）----
+        // 設成 0 = 維持影格率：曝光時間不會拉長到 1/15 秒以上，人在動時比較不會糊
+        static Guid IID_IAMCameraControl = new Guid("c6e13370-30ac-11d0-a18c-00a0c9118956");
+        const int AutoExposurePriority = 19;
+        static int savedAep = int.MinValue, savedAepFlags;
+        public static string ExposureInfo = "";
+
+        static void FrameRatePriorityOn(IntPtr source)
+        {
+            savedAep = int.MinValue;
+            ExposureInfo = "不支援";
+            IntPtr cc;
+            if (Marshal.QueryInterface(source, ref IID_IAMCameraControl, out cc) < 0 || cc == IntPtr.Zero) return;
+            try
+            {
+                int cur, fl;
+                if (Call<ProcAmpGetFn>(cc, 5)(cc, AutoExposurePriority, out cur, out fl) < 0) return;
+                ExposureInfo = "原本 " + cur;
+                if (cur == 0) return;
+                if (Call<ProcAmpSetFn>(cc, 4)(cc, AutoExposurePriority, 0, 2) >= 0) { savedAep = cur; savedAepFlags = fl; ExposureInfo += " → 0"; }
+            }
+            catch { }
+            finally { Marshal.Release(cc); }
+        }
+
+        static void FrameRatePriorityRestore(IntPtr source)
+        {
+            if (savedAep == int.MinValue) return;
+            IntPtr cc;
+            if (Marshal.QueryInterface(source, ref IID_IAMCameraControl, out cc) < 0 || cc == IntPtr.Zero) return;
+            try { Call<ProcAmpSetFn>(cc, 4)(cc, AutoExposurePriority, savedAep, savedAepFlags == 0 ? 2 : savedAepFlags); }
+            catch { }
+            finally { Marshal.Release(cc); savedAep = int.MinValue; }
+        }
+
+        /// <summary>清晰度分數：抽樣計算明顯邊緣的強度總和。動態模糊、曝光不足的畫面分數低。</summary>
+        static long Sharpness(byte[] px, int w, int h)
+        {
+            long sum = 0;
+            int rowBytes = w * 4;
+            for (int y = 8; y < h - 8; y += 3)
+            {
+                int row = y * rowBytes, below = (y + 2) * rowBytes;
+                for (int x = 8; x < w - 8; x += 3)
+                {
+                    int i = row + x * 4;
+                    int l = px[i + 2] * 77 + px[i + 1] * 150 + px[i] * 29;
+                    int r = i + 8, d = below + x * 4;
+                    int gx = Math.Abs(px[r + 2] * 77 + px[r + 1] * 150 + px[r] * 29 - l) >> 8;
+                    int gy = Math.Abs(px[d + 2] * 77 + px[d + 1] * 150 + px[d] * 29 - l) >> 8;
+                    int g = gx + gy;
+                    if (g > 10) sum += g;     // 小於門檻的多半是雜訊，不算
+                }
+            }
+            return sum;
+        }
+
+        public static string LastStats = "";
+
+        /// <summary>BGRA 畫面 → 逆光修正 → JPEG。</summary>
+        static byte[] Encode(byte[] pixels, int w, int h)
+        {
+            using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppRgb))
+            {
+                BitmapData d = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+                for (int y = 0; y < h; y++) Marshal.Copy(pixels, y * w * 4, d.Scan0 + y * d.Stride, w * 4);
+                // 逆光修正（例如背對窗戶時臉太暗）
+                try
+                {
+                    int[] ip = new int[w * h];
+                    for (int y = 0; y < h; y++) Marshal.Copy(d.Scan0 + y * d.Stride, ip, y * w, w);
+                    for (int i = 0; i < ip.Length; i++) ip[i] &= 0xffffff;
+                    Enhance(ip, w, h);
+                    for (int y = 0; y < h; y++) Marshal.Copy(ip, y * w, d.Scan0 + y * d.Stride, w);
+                }
+                catch { }
+                bmp.UnlockBits(d);
+                ImageCodecInfo jpeg = null;
+                foreach (ImageCodecInfo ci in ImageCodecInfo.GetImageEncoders()) if (ci.MimeType == "image/jpeg") jpeg = ci;
+                EncoderParameters ep = new EncoderParameters(1);
+                ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 85L);
+                using (MemoryStream ms = new MemoryStream()) { bmp.Save(ms, jpeg, ep); return ms.ToArray(); }
+            }
+        }
+
+        /// <summary>拍一張 JPEG（相容舊介面）。</summary>
         public static byte[] TakeJpeg(int warmupMs)
         {
-            Check(MFStartup(0x20070, 1), "Media Foundation 啟動");
+            return TakeBurst(warmupMs + 500, 1)[0];
+        }
+
+        /// <summary>
+        /// 連拍：從相機送出第一張畫面起連續讀 totalMs 毫秒，平均分成 shots 段，每段挑最清晰的一張。
+        /// 回傳 JPEG（依時間順序）。失敗時丟出例外（訊息可直接給使用者看）。
+        /// </summary>
+        public static System.Collections.Generic.List<byte[]> TakeBurst(int totalMs, int shots)
+        {
+            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+            Check(MFStartup(0x20070, 1), L.T("Media Foundation 啟動", "Media Foundation startup"));
             IntPtr attr = IntPtr.Zero, arr = IntPtr.Zero, source = IntPtr.Zero, rattr = IntPtr.Zero, reader = IntPtr.Zero, mt = IntPtr.Zero, curMt = IntPtr.Zero;
             uint count = 0;
             try
             {
-                Check(MFCreateAttributes(out attr, 1), "建立屬性");
-                Check(Call<SetGUIDFn>(attr, 24)(attr, ref SOURCE_TYPE, ref SOURCE_TYPE_VIDCAP), "設定相機類型");
-                Check(MFEnumDeviceSources(attr, out arr, out count), "列出相機");
-                if (count == 0) throw new Exception("這台電腦找不到相機");
+                Check(MFCreateAttributes(out attr, 1), L.T("建立屬性", "Create attributes"));
+                Check(Call<SetGUIDFn>(attr, 24)(attr, ref SOURCE_TYPE, ref SOURCE_TYPE_VIDCAP), L.T("設定相機類型", "Set camera type"));
+                Check(MFEnumDeviceSources(attr, out arr, out count), L.T("列出相機", "List cameras"));
+                if (count == 0) throw new Exception(L.T("這台電腦找不到相機", "No camera found on this PC"));
 
                 // 選相機：避開紅外線（Windows Hello）相機
                 int pick = -1;
@@ -198,93 +293,102 @@ namespace RemoteControl
                 if (pick < 0) { pick = 0; pickName = firstName; }
                 LastCameraName = pickName;
                 IntPtr activate = Marshal.ReadIntPtr(arr, pick * IntPtr.Size);
-                Check(Call<ActivateFn>(activate, 33)(activate, ref IID_IMFMediaSource, out source), "開啟相機「" + pickName + "」");
+                Check(Call<ActivateFn>(activate, 33)(activate, ref IID_IMFMediaSource, out source), L.T("開啟相機「", "Open camera \"") + pickName + L.T("」", "\""));
 
                 BacklightOn(source);
-                Check(MFCreateAttributes(out rattr, 1), "建立屬性");
-                Check(Call<SetUINT32Fn>(rattr, 21)(rattr, ref ENABLE_VIDEO_PROCESSING, 1), "設定轉換");
-                Check(MFCreateSourceReaderFromMediaSource(source, rattr, out reader), "建立讀取器");
-                Check(MFCreateMediaType(out mt), "建立格式");
-                Check(Call<SetGUIDFn>(mt, 24)(mt, ref MT_MAJOR_TYPE, ref MediaType_Video), "設定格式");
-                Check(Call<SetGUIDFn>(mt, 24)(mt, ref MT_SUBTYPE, ref VideoFormat_RGB32), "設定格式");
-                Check(Call<SetMediaTypeFn>(reader, 7)(reader, FIRST_VIDEO_STREAM, IntPtr.Zero, mt), "設定相機輸出格式");
-                Check(Call<GetMediaTypeFn>(reader, 6)(reader, FIRST_VIDEO_STREAM, out curMt), "讀取相機格式");
+                FrameRatePriorityOn(source);
+                long openMs = clock.ElapsedMilliseconds;
+                Check(MFCreateAttributes(out rattr, 1), L.T("建立屬性", "Create attributes"));
+                Check(Call<SetUINT32Fn>(rattr, 21)(rattr, ref ENABLE_VIDEO_PROCESSING, 1), L.T("設定轉換", "Set conversion"));
+                Check(MFCreateSourceReaderFromMediaSource(source, rattr, out reader), L.T("建立讀取器", "Create reader"));
+                Check(MFCreateMediaType(out mt), L.T("建立格式", "Create format"));
+                Check(Call<SetGUIDFn>(mt, 24)(mt, ref MT_MAJOR_TYPE, ref MediaType_Video), L.T("設定格式", "Set format"));
+                Check(Call<SetGUIDFn>(mt, 24)(mt, ref MT_SUBTYPE, ref VideoFormat_RGB32), L.T("設定格式", "Set format"));
+                Check(Call<SetMediaTypeFn>(reader, 7)(reader, FIRST_VIDEO_STREAM, IntPtr.Zero, mt), L.T("設定相機輸出格式", "Set camera output format"));
+                Check(Call<GetMediaTypeFn>(reader, 6)(reader, FIRST_VIDEO_STREAM, out curMt), L.T("讀取相機格式", "Read camera format"));
                 ulong fs;
-                Check(Call<GetUINT64Fn>(curMt, 8)(curMt, ref MT_FRAME_SIZE, out fs), "讀取解析度");
+                Check(Call<GetUINT64Fn>(curMt, 8)(curMt, ref MT_FRAME_SIZE, out fs), L.T("讀取解析度", "Read resolution"));
                 int w = (int)(fs >> 32), h = (int)(fs & 0xffffffff);
                 uint strideU;
                 int stride = Call<GetUINT32Fn>(curMt, 7)(curMt, ref MT_DEFAULT_STRIDE, out strideU) >= 0 ? (int)strideU : w * 4;
-                if (w <= 0 || h <= 0 || w > 8192 || h > 8192) throw new Exception("相機解析度不正確: " + w + "x" + h);
+                if (w <= 0 || h <= 0 || w > 8192 || h > 8192) throw new Exception(L.T("相機解析度不正確: ", "Invalid camera resolution: ") + w + "x" + h);
 
-                // 讀幾張：前面幾張通常太暗（自動曝光還沒調好），取時間到之後的那一張
+                // 連拍：每一段時間內留下最清晰的一張（人在動時，總有幾張剛好比較清楚）
+                if (shots < 1) shots = 1;
                 ReadSampleFn read = Call<ReadSampleFn>(reader, 9);
-                byte[] pixels = null;
-                DateTime start = DateTime.UtcNow;
+                byte[][] best = new byte[shots][];
+                long[] bestScore = new long[shots];
+                long[] bestAt = new long[shots];
+                for (int i = 0; i < shots; i++) bestScore[i] = -1;
+                byte[] tmp = new byte[w * h * 4];
+                long firstMs = -1;
                 int got = 0;
                 while (true)
                 {
                     uint actual, flags; long ts; IntPtr sample;
-                    Check(read(reader, FIRST_VIDEO_STREAM, 0, out actual, out flags, out ts, out sample), "讀取畫面");
-                    if ((flags & 0x2) != 0) throw new Exception("相機中斷");    // MF_SOURCE_READERF_ENDOFSTREAM 等
+                    Check(read(reader, FIRST_VIDEO_STREAM, 0, out actual, out flags, out ts, out sample), L.T("讀取畫面", "Read frame"));
+                    if ((flags & 0x2) != 0) throw new Exception(L.T("相機中斷", "Camera stopped"));    // MF_SOURCE_READERF_ENDOFSTREAM 等
+                    long now = clock.ElapsedMilliseconds;
                     if (sample != IntPtr.Zero)
                     {
+                        if (firstMs < 0) firstMs = now;
+                        long rel = now - firstMs;
+                        if (rel >= totalMs) { Marshal.Release(sample); break; }
                         got++;
-                        bool last = (DateTime.UtcNow - start).TotalMilliseconds >= warmupMs && got >= 3;
-                        if (last)
+                        IntPtr buf = IntPtr.Zero;
+                        bool ok = false;
+                        try
                         {
-                            IntPtr buf = IntPtr.Zero;
+                            Check(Call<ToBufferFn>(sample, 41)(sample, out buf), L.T("取得畫面", "Get frame"));
+                            IntPtr p; uint max, len;
+                            Check(Call<LockFn>(buf, 3)(buf, out p, out max, out len), L.T("鎖定畫面", "Lock frame"));
                             try
                             {
-                                Check(Call<ToBufferFn>(sample, 41)(sample, out buf), "取得畫面");
-                                IntPtr p; uint max, len;
-                                Check(Call<LockFn>(buf, 3)(buf, out p, out max, out len), "鎖定畫面");
-                                try
+                                int abs = Math.Abs(stride);
+                                ok = true;
+                                for (int y = 0; y < h; y++)
                                 {
-                                    pixels = new byte[w * h * 4];
-                                    int abs = Math.Abs(stride);
-                                    for (int y = 0; y < h; y++)
-                                    {
-                                        // stride 為負 = 由下往上存
-                                        int srcRow = stride >= 0 ? y : h - 1 - y;
-                                        if ((long)(srcRow + 1) * abs > len) break;
-                                        Marshal.Copy(p + srcRow * abs, pixels, y * w * 4, w * 4);
-                                    }
+                                    // stride 為負 = 由下往上存
+                                    int srcRow = stride >= 0 ? y : h - 1 - y;
+                                    if ((long)(srcRow + 1) * abs > len) { ok = false; break; }
+                                    Marshal.Copy(p + srcRow * abs, tmp, y * w * 4, w * 4);
                                 }
-                                finally { Call<NoArgFn>(buf, 4)(buf); }
                             }
-                            finally { Release(ref buf); Marshal.Release(sample); }
-                            break;
+                            finally { Call<NoArgFn>(buf, 4)(buf); }
                         }
-                        Marshal.Release(sample);
+                        finally { Release(ref buf); Marshal.Release(sample); }
+                        if (ok)
+                        {
+                            int slot = (int)Math.Min(shots - 1, rel * shots / totalMs);
+                            long score = Sharpness(tmp, w, h);
+                            if (score > bestScore[slot])
+                            {
+                                byte[] old = best[slot];
+                                best[slot] = tmp; bestScore[slot] = score; bestAt[slot] = rel;
+                                tmp = old ?? new byte[w * h * 4];
+                            }
+                        }
                     }
-                    if ((DateTime.UtcNow - start).TotalMilliseconds > warmupMs + 8000) throw new Exception("相機沒有送出畫面");
+                    if (clock.ElapsedMilliseconds > openMs + totalMs + 8000) throw new Exception(L.T("相機沒有送出畫面", "The camera sent no frames"));
                 }
 
-                using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppRgb))
+                System.Text.StringBuilder st = new System.Text.StringBuilder();
+                st.Append(w + "x" + h + ", 開相機 " + openMs + " ms, 第一張 " + firstMs + " ms, " + got + " 張 (" + (got * 1000 / Math.Max(1, totalMs)) + " 張/秒), 曝光優先 " + ExposureInfo + ", 選中:");
+                System.Collections.Generic.List<byte[]> result = new System.Collections.Generic.List<byte[]>();
+                for (int i = 0; i < shots; i++)
                 {
-                    BitmapData d = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-                    for (int y = 0; y < h; y++) Marshal.Copy(pixels, y * w * 4, d.Scan0 + y * d.Stride, w * 4);
-                    // 逆光修正（例如背對窗戶時臉太暗）
-                    try
-                    {
-                        int[] ip = new int[w * h];
-                        for (int y = 0; y < h; y++) Marshal.Copy(d.Scan0 + y * d.Stride, ip, y * w, w);
-                        for (int i = 0; i < ip.Length; i++) ip[i] &= 0xffffff;
-                        Enhance(ip, w, h);
-                        for (int y = 0; y < h; y++) Marshal.Copy(ip, y * w, d.Scan0 + y * d.Stride, w);
-                    }
-                    catch { }
-                    bmp.UnlockBits(d);
-                    ImageCodecInfo jpeg = null;
-                    foreach (ImageCodecInfo ci in ImageCodecInfo.GetImageEncoders()) if (ci.MimeType == "image/jpeg") jpeg = ci;
-                    EncoderParameters ep = new EncoderParameters(1);
-                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 85L);
-                    using (MemoryStream ms = new MemoryStream()) { bmp.Save(ms, jpeg, ep); return ms.ToArray(); }
+                    if (best[i] == null) continue;
+                    st.Append(" " + (firstMs + bestAt[i]) + "ms/" + bestScore[i] / 1000 + "k");
+                    result.Add(Encode(best[i], w, h));
+                    best[i] = null;
                 }
+                LastStats = st.ToString();
+                if (result.Count == 0) throw new Exception(L.T("相機沒有送出畫面", "The camera sent no frames"));
+                return result;
             }
             finally
             {
-                if (source != IntPtr.Zero) BacklightRestore(source);
+                if (source != IntPtr.Zero) { FrameRatePriorityRestore(source); BacklightRestore(source); }
                 Release(ref curMt); Release(ref mt); Release(ref reader); Release(ref rattr);
                 if (source != IntPtr.Zero) { try { Call<NoArgFn>(source, 12)(source); } catch { } Release(ref source); }   // IMFMediaSource::Shutdown：關掉相機燈
                 if (arr != IntPtr.Zero)

@@ -1,4 +1,4 @@
-// 隐私模式：在被控端萤幕盖一层全黑视窗。
+﻿// 隐私模式：在被控端萤幕盖一层全黑视窗。
 // 这个视窗用 WDA_EXCLUDEFROMCAPTURE 排除在截图之外，所以控制端仍看得到桌面；
 // 并设为滑鼠穿透，远端点击会落到底下的程式。
 using System;
@@ -65,7 +65,7 @@ namespace RemoteControl
                     // WDA_EXCLUDEFROMCAPTURE = 0x11（Windows 10 2004 以上）
                     if (!Native.SetWindowDisplayAffinity(h, 0x11))
                     {
-                        err = "对方 Windows 版本太旧（需要 Windows 10 2004 以上），无法使用隐私模式";
+                        err = L.T("对方 Windows 版本太旧（需要 Windows 10 2004 以上），无法使用隐私模式", "The remote Windows version is too old for privacy mode (needs Windows 10 2004 or later)");
                         f.Dispose();
                         ready.Set();
                         return;
@@ -78,10 +78,10 @@ namespace RemoteControl
                 t.SetApartmentState(ApartmentState.STA);
                 t.IsBackground = true;
                 t.Start();
-                if (!ready.WaitOne(5000)) err = "遮罩视窗启动逾时";
+                if (!ready.WaitOne(5000)) err = L.T("遮罩视窗启动逾时", "Privacy overlay timed out");
                 if (err != null || created == null)
                 {
-                    error = err ?? "无法建立遮罩";
+                    error = err ?? L.T("无法建立遮罩", "Cannot create privacy overlay");
                     return false;
                 }
                 form = created; thread = t;
