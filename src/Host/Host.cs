@@ -1303,6 +1303,9 @@ namespace RemoteControl
 
     class SetupForm : Form
     {
+        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); base.OnLoad(e); }
+
+
         readonly TextBox port = new TextBox(), pw1 = new TextBox(), pw2 = new TextBox();
         readonly CheckBox autostart = new CheckBox();
 
@@ -1316,7 +1319,8 @@ namespace RemoteControl
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // 版面以開發機的字型大小設計：字型比較大的電腦（高 DPI、Windows 11 字型較寬）自動等比放大
+            AutoScaleMode = AutoScaleMode.None;
             ClientSize = new Size(360, 210);
             Font = new Font("Microsoft YaHei UI", 9f);
 

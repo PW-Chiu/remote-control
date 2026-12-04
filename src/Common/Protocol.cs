@@ -278,5 +278,54 @@ namespace RemoteControl
             try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch { }
             try { SetProcessDPIAware(); } catch { }
         }
+
+        /// <summary>
+        /// 對話框版面以開發機的字型大小設計（AutoScaleDimensions）。字型比較大的電腦（高 DPI、Windows 11 字型較寬）
+        /// 依實際字型大小等比放大，並移回螢幕中央。
+        /// </summary>
+        /// <summary>還有文字放不下（字型寬度和開發機不同）：再把整個視窗橫向／直向放大到放得下。</summary>
+        static void FitText(System.Windows.Forms.Form f)
+        {
+            for (int pass = 0; pass < 3; pass++)
+            {
+                float kx = 1, ky = 1;
+                foreach (System.Windows.Forms.Control c in f.Controls)
+                {
+                    if (!(c is System.Windows.Forms.Label || c is System.Windows.Forms.ButtonBase) || c.Text.Length == 0) continue;
+                    bool wrap = c is System.Windows.Forms.Label && !c.AutoSize && (c.Text.Contains("\n") || c.Height > c.Font.Height * 1.8);
+                    if (wrap)
+                    {
+                        int h = c.GetPreferredSize(new System.Drawing.Size(c.Width, 0)).Height;
+                        if (h > c.Height) ky = Math.Max(ky, (h + 2f) / c.Height);
+                        continue;
+                    }
+                    int pw = c.GetPreferredSize(System.Drawing.Size.Empty).Width;
+                    float avail = c.AutoSize ? f.ClientSize.Width - c.Left - 8 : c.Width;
+                    if (avail > 0 && pw > avail) kx = Math.Max(kx, (pw + 4f) / avail);
+                }
+                if (kx < 1.01f && ky < 1.01f) return;
+                f.Scale(new System.Drawing.SizeF(Math.Min(kx, 1.6f), Math.Min(ky, 1.6f)));
+            }
+        }
+
+        public static void FitForm(System.Windows.Forms.Form f, System.Drawing.SizeF want)
+        {
+            System.Drawing.SizeF cur;
+            using (System.Windows.Forms.Form probe = new System.Windows.Forms.Form())
+            {
+                probe.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+                probe.Font = f.Font;
+                cur = probe.CurrentAutoScaleDimensions;
+            }
+            if (want.Width <= 0 || want.Height <= 0) return;
+            float k = Math.Max(cur.Width / want.Width, cur.Height / want.Height);
+            if (k >= 1.03f) f.Scale(new System.Drawing.SizeF(k, k));
+            FitText(f);
+            if (f.StartPosition == System.Windows.Forms.FormStartPosition.CenterScreen)
+            {
+                System.Drawing.Rectangle wa = System.Windows.Forms.Screen.FromControl(f).WorkingArea;
+                f.Location = new System.Drawing.Point(wa.Left + Math.Max(0, (wa.Width - f.Width) / 2), wa.Top + Math.Max(0, (wa.Height - f.Height) / 2));
+            }
+        }
     }
 }

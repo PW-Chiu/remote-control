@@ -1,252 +1,256 @@
-**中文** | [English](README.en.md)
+**English** | [中文](README.zh-TW.md)
 
-# Remote Control — 簡易遠端桌面
+# Remote Control — Lightweight Remote Desktop
 
-類似 AnyDesk 的輕量遠端桌面，只有兩支小程式，**不用安裝任何執行環境**（使用 Windows 內建的 .NET Framework 4.8），原始碼用 Windows 內建的 `csc.exe` 就能編譯。
+A small AnyDesk-style remote desktop made of just two programs. **No runtime to install** (it uses the .NET Framework 4.8 built into Windows), and the source compiles with the `csc.exe` that ships with Windows.
 
-| 程式 | 放在哪台 | 作用 |
+| Program | Runs on | What it does |
 |---|---|---|
-| `RCHost.exe` | **被控端** | 背景執行、沒有視窗（右下角有圖示）。閒置時只開著監聽埠，約 1–2 MB 記憶體、0% CPU；有人連上才開始截圖 |
-| `RCClient.exe` | **控制端** | 需要時才打開，輸入 IP + 密碼就連線 |
-| 網頁版 | iPad / 手機 | 不用裝 App，用 Safari 打開被控端的網址即可（需 Tailscale） |
+| `RCHost.exe` | **Remote PC** (the one you control) | Runs in the background with a tray icon. While idle it only listens on a port (about 1–2 MB RAM, 0% CPU); screen capture starts only when someone connects |
+| `RCClient.exe` | **Your PC** (the controller) | Open it when needed, enter IP + password and connect |
+| Web client | iPad / phone | No app needed: open the remote PC's address in Safari (requires Tailscale) |
 
-主要功能：DXGI 顯示卡擷取畫面、加密連線、剪貼簿、檔案傳輸、遠端麥克風、隱私模式（被控端黑屏）、斷線後黑屏待命、網路慢時自動降解析度、喚醒時用相機連拍傳 Telegram 通知、中文 / English 介面切換。
+Features: GPU screen capture (DXGI), encrypted connection, copy & paste text between the PCs, file transfer, remote microphone, privacy mode (remote screen goes black), black-screen standby after disconnect, automatic lower resolution on slow networks, wake alerts with camera burst photos via Telegram, Chinese / English UI.
 
-> 系統需求：Windows 10 / 11（.NET Framework 4.8，Windows 10 1903 以後內建）。隱私模式需要 Windows 10 2004 以上。
+> Requirements: Windows 10 / 11 (.NET Framework 4.8, built in since Windows 10 1903). Privacy mode needs Windows 10 2004 or later.
 
-## 需要準備的東西
+## What you need
 
-| 項目 | 用途 | 必要嗎 | 下載 / 安裝 |
+| Item | Purpose | Required? | Download / install |
 |---|---|---|---|
-| **Remote Control 程式** | 被控端 + 控制端 | 必要 | [下載最新版 Release（zip）](https://github.com/PW-Chiu/remote-control/releases/latest) |
-| .NET Framework 4.8 | 執行環境 | Windows 10 1903 以後已內建，舊系統才需要 | [微軟官方下載](https://dotnet.microsoft.com/download/dotnet-framework/net48) |
-| **Tailscale**（Windows） | 不用設定路由器就能從外面連回被控端 | 強烈建議（兩台電腦都裝） | [Tailscale 下載頁](https://tailscale.com/download/windows) |
-| **Tailscale**（iPad / iPhone） | iPad 網頁版連線 | 用 iPad 控制時必要 | [App Store](https://apps.apple.com/app/tailscale/id1470499037) |
-| Tailscale（Android / Mac） | 其他裝置 | 選用 | [Tailscale 全平台下載](https://tailscale.com/download) |
-| **Telegram** | 接收喚醒通知與相機照片 | 用喚醒通知時才需要 | [Telegram 下載](https://telegram.org/apps)、建立機器人：[@BotFather](https://t.me/BotFather) |
-| **VB-Audio Virtual Cable** | 把控制端的麥克風聲音送到被控端 | 用遠端麥克風時才需要（裝在被控端） | [VB-Cable 官方網站](https://vb-audio.com/Cable/) |
-| 相機（網路攝影機） | 喚醒時拍照 | 用喚醒通知拍照時才需要（被控端） | 筆電內建即可 |
+| **Remote Control** | Host + client | Required | [Download the latest Release (zip)](https://github.com/PW-Chiu/remote-control/releases/latest) |
+| .NET Framework 4.8 | Runtime | Built into Windows 10 1903 and later; only older systems need it | [Microsoft download](https://dotnet.microsoft.com/download/dotnet-framework/net48) |
+| **Tailscale** (Windows) | Reach the remote PC from anywhere without router setup | Strongly recommended (install on both PCs) | [Tailscale download](https://tailscale.com/download/windows) |
+| **Tailscale** (iPad / iPhone) | Web client on iPad | Required for iPad control | [App Store](https://apps.apple.com/app/tailscale/id1470499037) |
+| Tailscale (Android / Mac) | Other devices | Optional | [Tailscale for all platforms](https://tailscale.com/download) |
+| **Telegram** | Receive wake alerts and camera photos | Only for wake alerts | [Get Telegram](https://telegram.org/apps), create a bot: [@BotFather](https://t.me/BotFather) |
+| **VB-Audio Virtual Cable** | Send your microphone to the remote PC | Only for the remote microphone (install on the remote PC) | [VB-Cable website](https://vb-audio.com/Cable/) |
+| Camera (webcam) | Photos when woken | Only for wake-alert photos (remote PC) | A built-in laptop camera is fine |
 
-### 各項設定步驟
+### Setup steps
 
 **Tailscale**
-1. 被控端、控制端（和 iPad）都安裝 Tailscale，並**登入同一個帳號**（Google / Microsoft / GitHub 帳號都可以）。
-2. 在被控端的 Tailscale 圖示上可以看到這台的 IP（`100.x.x.x`），控制端就用這個 IP 連線。
-3. 建議在 [Tailscale 管理頁](https://login.tailscale.com/admin/machines) 對被控端選「Disable key expiry」，避免金鑰過期後斷線。
-4. iPad 上的 Tailscale 是 VPN，使用前要在 App 裡打開連線（右上角開關）。
+1. Install Tailscale on the remote PC, your PC (and iPad), and **sign in with the same account** (Google / Microsoft / GitHub all work).
+2. The remote PC's Tailscale icon shows its IP (`100.x.x.x`); connect to that IP from the client.
+3. In the [Tailscale admin console](https://login.tailscale.com/admin/machines), choose "Disable key expiry" for the remote PC so it does not drop off when the key expires.
+4. On iPad, Tailscale is a VPN: turn the connection on in the app before use.
 
-**Telegram 機器人（喚醒通知）教學**
+**Telegram bot (wake alert) tutorial**
 
-這個功能會在被控端「斷線後黑屏待命」時，若有人碰了那台電腦的鍵盤或滑鼠，就用相機拍照傳到你的 Telegram。機器人是你自己建立、只屬於你的，免費。
+When the remote PC is in "black-screen standby after disconnect" and someone touches its keyboard or mouse, it takes photos with the camera and sends them to your Telegram. The bot is created by you, belongs only to you, and is free.
 
-*步驟 1：建立機器人（在手機或電腦的 Telegram 操作）*
-1. 安裝並登入 [Telegram](https://telegram.org/apps)。
-2. 點這個連結開啟 [@BotFather](https://t.me/BotFather)，或在 Telegram 搜尋 `@BotFather`。**一定要選名字旁邊有藍色勾勾的官方帳號**，搜尋結果裡有很多名字很像的假帳號（例如 `@BotFathr`），不要點。
-3. 按下方「開始」（Start），然後傳送：
+*Step 1: Create the bot (in Telegram on your phone or PC)*
+1. Install and sign in to [Telegram](https://telegram.org/apps).
+2. Open [@BotFather](https://t.me/BotFather) with this link, or search for `@BotFather` in Telegram. **Choose the official account with the blue check mark** — search results contain many look-alike fake accounts (such as `@BotFathr`).
+3. Press Start, then send:
    ```
    /newbot
    ```
-4. BotFather 會問兩個問題：
-   - **機器人的顯示名稱**：隨便取，例如 `我的電腦通知`。
-   - **機器人的帳號（username）**：必須是英文、數字或底線，而且**結尾一定要是 `bot`**，例如 `my_pc_alert_bot`。如果回覆說名字被用過了，就換一個再傳。
-5. 成功後 BotFather 會回一段以 `Done!` 開頭的訊息，裡面有一行 `Use this token to access the HTTP API:`，下面那串像 `1234567890:AAH...` 的文字就是**機器人金鑰（token）**。長按複製起來。
+4. BotFather asks two questions:
+   - **Display name**: anything, e.g. `My PC Alerts`.
+   - **Username**: letters, digits or underscores, and it **must end with `bot`**, e.g. `my_pc_alert_bot`. If it is taken, try another.
+5. BotFather replies with a message starting with `Done!`. Under the line `Use this token to access the HTTP API:` is a string like `1234567890:AAH...` — that is the **bot token**. Copy it.
 
-> ⚠️ 金鑰等於這個機器人的密碼：**只貼到被控端的設定視窗，不要傳給任何人、不要貼到聊天或網頁上**。萬一外流，對 @BotFather 傳 `/revoke` → 選你的機器人，就會換一組新金鑰（舊的立刻失效），再到設定視窗重新貼上即可。
+> ⚠️ The token is the bot's password: **paste it only into the remote PC's settings window — never send it to anyone or paste it into chats or web pages**. If it leaks, send `/revoke` to @BotFather and pick your bot to get a new token (the old one stops working immediately), then paste the new one into the settings window.
 
-*步驟 2：跟自己的機器人說話*
-1. 點 BotFather 訊息裡的 `t.me/你的機器人帳號` 連結（或搜尋你剛取的 username）打開你的機器人。
-2. 按「開始」（Start）。**這步一定要做**，不然機器人不知道要傳訊息給誰。
+*Step 2: Talk to your bot*
+1. Tap the `t.me/your_bot_username` link in BotFather's message (or search for the username) to open your bot.
+2. Press Start. **Do not skip this**, otherwise the bot does not know who to message.
 
-*步驟 3：在被控端設定*
-1. 在被控端螢幕右下角（工作列通知區域，可能要按 `^` 展開）找到 RCHost 圖示，按右鍵 →「**喚醒通知（Telegram）…**」。
-2. 在「機器人金鑰」欄位貼上剛剛的金鑰（可勾「顯示」確認有沒有貼對）。
-3. 確認「被喚醒時用相機拍照」有勾（不想拍照只收文字通知就取消勾選）。
-4. 按「**連結機器人**」：成功時 Telegram 會收到一則「✅ Remote Control（電腦名稱）已連結」的訊息。
-   - 如果顯示「找到機器人，但還沒收到你的訊息」：回到 Telegram 對你的機器人按「開始」或隨便傳一句話，再按一次「連結機器人」。
-5. 按「**測試**」：相機燈會亮約 3 秒，Telegram 會收到一組 3 張的測試照片。
-6. 沒問題就按「**儲存**」，設定完成。
+*Step 3: Set it up on the remote PC*
+1. Find the RCHost icon in the remote PC's tray (bottom-right; you may need to click `^`), right-click → "**Wake notification (Telegram)...**".
+2. Paste the token into "Bot token" (tick "Show" to check it).
+3. Make sure "Take photos when woken" is ticked (untick it for text-only alerts).
+4. Click "**Link bot**": on success Telegram receives "✅ Remote Control (PC name) is linked".
+   - If it says "Found bot ..., but it has not received your message yet": go back to Telegram, press Start or send any message to your bot, then click "Link bot" again.
+5. Click "**Test**": the camera light turns on for about 3 seconds and Telegram receives a set of 3 test photos.
+6. If everything looks fine, click "**Save**".
 
-*之後怎麼運作*
-- 你從控制端斷線時勾選「斷開後黑屏待命」（或用右下角圖示「立即黑屏」），被控端就進入待命；之後第一次有人碰鍵盤或滑鼠，就會**立刻開相機連拍約 3 秒**（約 0.5 秒內開始拍），分成 3 段、每段自動挑最清晰的一張，3 張一起傳到 Telegram。人在走動時也比較能拍到清楚的臉。
-- **每次進入黑屏待命只通知一次**，下次進入黑屏待命才會再通知；你自己從遠端連回去不會通知。
-- 網路暫時不通時會自動重試幾分鐘。
-- 想停用：在同一個視窗按「停用通知」。
+*How it works afterwards*
+- When you disconnect with "Keep remote screen black after disconnect" ticked (or use "Black screen now" from the tray icon), the remote PC goes into standby. The first time someone touches the keyboard or mouse, the camera **starts a ~3-second burst right away** (first frame in about 0.5 s). The burst is split into 3 parts and the sharpest frame of each part is picked automatically, so you get 3 photos — even a person walking by is more likely to be captured clearly.
+- **One alert per standby**: the next alert is only sent after the PC enters standby again. Reconnecting remotely yourself does not trigger an alert.
+- If the network is down, it retries for a few minutes.
+- To turn it off: click "Turn off" in the same window.
 
-*常見問題*
-- **收不到照片、只收到文字或顯示相機錯誤**：到被控端的 Windows 設定 → 隱私權（與安全性）→ 相機，開啟「允許應用程式存取相機」以及「允許桌面應用程式存取相機」。另外確認相機沒有被其他程式（視訊會議等）佔用。
-- **連結失敗，訊息裡有 `(401)` 或「未經授權」**：金鑰貼錯或已經 `/revoke` 過，請重新複製完整的金鑰。
-- **連結失敗：無法連線**：被控端連不到 `api.telegram.org`，檢查網路或防火牆。
-- **照片太暗或逆光**：程式會自動提亮臉部，但相機最好不要正對窗戶或強光。
-- 金鑰以 Windows DPAPI 加密存在 `%LOCALAPPDATA%\RemoteControl\telegram.dat`，只有那台電腦的那個使用者能解開。
+*FAQ*
+- **No photo, only text, or a camera error**: on the remote PC open Windows Settings → Privacy (& security) → Camera and turn on "Allow apps to access your camera" and "Allow desktop apps to access your camera". Also make sure no other app (video call etc.) is using the camera.
+- **Link failed with `(401)` / Unauthorized**: the token is wrong or was revoked; copy the full token again.
+- **Link failed: cannot connect**: the remote PC cannot reach `api.telegram.org`; check the network or firewall.
+- **Photo too dark or backlit**: faces are brightened automatically, but avoid pointing the camera straight at a window or strong light.
+- The token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\RemoteControl\telegram.dat`; only that Windows user on that PC can decrypt it.
 
-**VB-Audio Virtual Cable（遠端麥克風）**
-1. 在**被控端**到 [VB-Cable 官網](https://vb-audio.com/Cable/) 下載 Windows 版 zip 並解壓。
-2. 對 `VBCABLE_Setup_x64.exe` 按右鍵 →「以系統管理員身分執行」→ Install Driver → 重新開機。
-3. 不用手動改預設麥克風，RCClient 工具列按「麥克風：開」時會自動切換。
+**VB-Audio Virtual Cable (remote microphone)**
+1. On the **remote PC**, download the Windows zip from the [VB-Cable website](https://vb-audio.com/Cable/) and extract it.
+2. Right-click `VBCABLE_Setup_x64.exe` → "Run as administrator" → Install Driver → restart.
+3. No need to change the default microphone: it switches automatically when you turn "Mic: ON" in the RCClient toolbar.
 
 ---
 
-## 一、取得程式
+## 1. Get the programs
 
-**方法 A：直接下載（推薦）**：到 [Releases](https://github.com/PW-Chiu/remote-control/releases/latest) 下載 `RemoteControl-*.zip`，解壓後有 `Host`（被控端）和 `Client`（控制端）兩個資料夾。
+**Option A: download (recommended)**: download `RemoteControl-*.zip` from [Releases](https://github.com/PW-Chiu/remote-control/releases/latest). It contains a `Host` folder (remote PC) and a `Client` folder (your PC).
 
-> Windows 可能會因為程式沒有數位簽章而跳出「Windows 已保護您的電腦」，按「其他資訊」→「仍要執行」即可。下載的 zip 若被封鎖，可先對 zip 按右鍵 → 內容 → 勾選「解除封鎖」再解壓。
+> The programs are not code-signed, so Windows may show "Windows protected your PC": click "More info" → "Run anyway". If the zip is blocked, right-click it → Properties → tick "Unblock" before extracting.
 
-**方法 B：自己編譯**：不需要 Visual Studio。下載原始碼後在專案資料夾開 PowerShell 執行：
+**Option B: build it yourself**: no Visual Studio needed. Download the source and run in PowerShell inside the project folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-完成後會產生：
-- `dist\Host\` — 被控端（`RCHost.exe`、`install-host.cmd`、`uninstall-host.cmd`）
-- `dist\Client\RCClient.exe` — 控制端
+This produces:
+- `dist\Host\` — remote PC (`RCHost.exe`, `install-host.cmd`, `uninstall-host.cmd`)
+- `dist\Client\RCClient.exe` — client
 
-## 二、建議先裝 Tailscale（兩台電腦都裝）
+## 2. Install Tailscale first (on both PCs)
 
-被控端如果在路由器後面（大部分家用網路都是），最簡單的方法是兩台都裝 [Tailscale](https://tailscale.com/download)（設定步驟見上方「需要準備的東西」）並登入同一個帳號，就能用 `100.x.x.x` 的 Tailscale IP 互連，**不用設定路由器轉發**。iPad 網頁版也必須透過 Tailscale。
+If the remote PC is behind a router (most home networks are), the easiest way is to install [Tailscale](https://tailscale.com/download) on both PCs (see "What you need" above) and sign in with the same account. They can then reach each other via the `100.x.x.x` Tailscale IP **without port forwarding**. The iPad web client also requires Tailscale.
 
-不用 Tailscale 的話：被控端要有固定 IP，並在路由器把 TCP 5960 轉發（Port Forwarding）到被控電腦的內網 IP。
+Without Tailscale: the remote PC needs a fixed public IP, and the router must forward TCP 5960 to the remote PC's LAN IP.
 
-## 三、安裝被控端
+## 3. Install the host (remote PC)
 
-1. 把整個 `Host` 資料夾（下載版）或 `dist\Host`（自己編譯）複製到被控電腦。
-2. 雙擊 `install-host.cmd`（會要求系統管理員權限）：
-   - 設定連接埠（預設 5960）和連線密碼（至少 8 字元，建議 12 字元以上）
-   - 自動安裝到 `%LOCALAPPDATA%\RemoteControl`
-   - 設定登入 Windows 後以系統管理員權限自動啟動（遠端才能操作系統管理員視窗）
-   - 新增 Windows 防火牆規則
-3. 第一次安裝後建議重新開機一次（黑屏功能才能完全遮住開始選單）。
-4. 被控電腦必須**開機、已登入 Windows，且不能睡眠**，請照下面「四、關閉睡眠」設定。
+1. Copy the whole `Host` folder (download) or `dist\Host` (self-built) to the remote PC.
+2. Double-click `install-host.cmd` (asks for administrator rights):
+   - Set the port (default 5960) and password (at least 8 characters, 12+ recommended)
+   - Installs to `%LOCALAPPDATA%\RemoteControl`
+   - Starts automatically with administrator rights after Windows sign-in (so admin windows can be controlled remotely)
+   - Adds a Windows Firewall rule
+3. Restart once after the first install (so the black screen can also cover the Start menu).
+4. The remote PC must be **on, signed in to Windows, and must not sleep** — follow "4. Disable sleep" below.
 
-## 四、關閉睡眠（被控端必做）
+## 4. Disable sleep (required on the remote PC)
 
-RCHost 執行時會請 Windows 不要睡眠，但仍建議把電源設定改好。開始功能表搜尋「PowerShell」→ 右鍵 →「以系統管理員身分執行」，一行一行貼上執行：
+RCHost asks Windows not to sleep while it runs, but you should still change the power settings. Search "PowerShell" in the Start menu → right-click → "Run as administrator", and run these one by one:
 
 ```powershell
-# 插電時永不睡眠
+# Never sleep when plugged in
 powercfg /change standby-timeout-ac 0
-# 用電池時永不睡眠（桌機可略過）
+# Never sleep on battery (skip on desktops)
 powercfg /change standby-timeout-dc 0
-# 永不休眠
+# Never hibernate
 powercfg /change hibernate-timeout-ac 0
 powercfg /change hibernate-timeout-dc 0
 ```
 
-### 新式電腦（新式待機 / Modern Standby / S0）要多做這步
+### Modern Standby PCs (S0) need one more step
 
-先確認是不是新式待機電腦：
+Check whether the PC uses Modern Standby:
 
 ```powershell
 powercfg /a
 ```
 
-結果第一段如果有「**待命 (S0 低電源閒置)**」或「Standby (S0 Low Power Idle)」，就是新式待機。這種電腦（多數近年的筆電、部分新桌機）**螢幕一關就會進入待機，網路也跟著斷，遠端就連不上**，所以一定要把「關閉螢幕」也設成永不：
+If the first section lists "**Standby (S0 Low Power Idle)**", it is a Modern Standby PC. On these PCs (most recent laptops and some new desktops) **turning off the display puts the PC into standby and drops the network, so it can no longer be reached**. You must also set "turn off display" to never:
 
 ```powershell
-# 插電時螢幕永不關閉
+# Never turn off the display when plugged in
 powercfg /change monitor-timeout-ac 0
-# 用電池時螢幕永不關閉（筆電需要時再執行）
+# Never turn off the display on battery (laptops, if needed)
 powercfg /change monitor-timeout-dc 0
 ```
 
-### 把新式待機改成傳統待機（選用，建議）
+### Switch Modern Standby to traditional standby (optional, recommended)
 
-改成傳統待機後，螢幕關掉不會再讓電腦待機斷線，黑屏待命時也能**真的關掉背光**（不會殘留一點亮光）。以**系統管理員** PowerShell 執行，然後**重新開機**：
+With traditional standby, turning off the display no longer puts the PC to sleep, and black-screen standby can **really turn off the backlight** (no faint glow). Run in an **administrator** PowerShell, then **restart**:
 
 ```powershell
 reg add HKLM\System\CurrentControlSet\Control\Power /v PlatformAoAcOverride /t REG_DWORD /d 0 /f
 ```
 
-重新開機後再執行一次 `powercfg /a` 確認：「待命 (S0 低電源閒置)」移到「不支援」那一段就成功了。
+After restarting, run `powercfg /a` again: if "Standby (S0 Low Power Idle)" is now in the "not available" section, it worked.
 
-- 有些電腦的韌體本身不支援傳統待機（S3），改完後可能變成「沒有任何睡眠模式」，只剩休眠／關機——對被控端來說不影響使用。
-- 想改回新式待機（以系統管理員執行後重新開機）：
+- Some PCs' firmware does not support traditional standby (S3) at all; afterwards there may be no sleep mode, only hibernate / shut down — this does not affect the host.
+- To switch back to Modern Standby (run as administrator, then restart):
 
 ```powershell
 reg delete HKLM\System\CurrentControlSet\Control\Power /v PlatformAoAcOverride /f
 ```
 
-想讓螢幕看起來是關的，請用 RCHost 右下角圖示的「立即黑屏（保持可連線）」，或斷線時勾選「斷開後黑屏待命」——畫面全黑、亮度調到最低，但不會觸發待機。
+To make the screen look off, use "Black screen now (stay online)" from the RCHost tray icon, or tick "Keep remote screen black after disconnect" when disconnecting — the screen goes black with minimum brightness, without triggering standby.
 
-檢查是否有程式阻止或要求睡眠：
+Check which programs block or request sleep:
 
 ```powershell
 powercfg /requests
 ```
 
-## 五、連線
+## 5. Connect
 
-### Windows 控制端
-打開 `RCClient.exe`，輸入 `IP` 或 `IP:埠`、密碼，按連線。建議把 `RCClient.exe` 放到 `%LOCALAPPDATA%\RemoteControl` 並在桌面建立捷徑。
+### Windows client
+Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connect. Tip: put `RCClient.exe` in `%LOCALAPPDATA%\RemoteControl` and create a desktop shortcut.
 
-- 工具列：全螢幕（或 `Ctrl+Alt+F` 切換）、剪貼簿雙向傳送、Win 鍵、工作管理員、畫質
-- 視窗在前景時，所有按鍵（含 Alt+F4、方向鍵）都送到遠端
+- Toolbar: full screen (or `Ctrl+Alt+F`), copy & paste between PCs (see below), Win key, Task Manager, quality
+- **Copy & paste between the two PCs** (text):
+  - "**Send my copied text to remote**": copy text on your PC (Ctrl+C), click this button, then press Ctrl+V on the remote PC to paste it.
+  - "**Get text copied on remote**": copy text on the remote PC (Ctrl+C), click this button, then press Ctrl+V on your PC to paste it.
+  - Hover over a button to see this hint. To copy *files*, use "File transfer" instead.
+- While the window is in front, all keys (including Alt+F4 and arrow keys) go to the remote PC
 
-### iPad / 網頁版
-- iPad 安裝 **Tailscale**（App Store）並登入同一個帳號。
-- 用 Safari 打開 `http://<被控端 Tailscale IP>:5961`（連接埠 = 主連接埠 + 1），輸入密碼連線。
-- **請用「分享 → 加入主畫面」**，從主畫面打開就是全螢幕，往下滑也不會退出。
-- 右上角 ☰ 選單：觸控方式（觸控板／直接點）、畫質、隱私模式、還原縮放、斷開。
-- **觸控板模式**：單指滑動移動游標、點一下左鍵、點兩下雙擊、點一下後按住拖曳；兩指點一下右鍵、兩指滑動捲動、兩指捏合縮放。
-- **直接點模式**：點哪裡就點哪裡、單指拖曳、長按右鍵。
-- 可接藍牙滑鼠、巧控板、實體鍵盤（⌘ 當 Ctrl 用）。
-- **打字**：按右上角 ⌨ 叫出鍵盤，可直接用中文輸入法；鍵盤上方有 Esc、Tab、Ctrl、Alt、Shift、Win、方向鍵等。Ctrl/Alt/Shift/Win 按一下亮起，再按下一個鍵就是組合鍵。
-- 網頁版只接受 Tailscale 與本機連線。想關閉網頁版：在 `host.ini` 加一行 `WebPort=0`。
-- 網頁版目前不支援剪貼簿、檔案傳輸、麥克風（請用 RCClient）。
+### iPad / web client
+- Install **Tailscale** (App Store) on the iPad and sign in with the same account.
+- Open `http://<remote PC Tailscale IP>:5961` in Safari (port = main port + 1) and enter the password.
+- **Use Share → Add to Home Screen**: opened from the Home Screen it is full screen and swiping down does not exit.
+- ☰ menu (top right): touch mode (trackpad / direct), quality, privacy mode, reset zoom, disconnect, language.
+- **Trackpad mode**: one finger moves the pointer, tap = left click, double tap = double click, tap then hold = drag; two-finger tap = right click, two-finger swipe = scroll, pinch = zoom.
+- **Direct mode**: tap where you want to click, one-finger drag, long press = right click.
+- Bluetooth mice, trackpads and hardware keyboards work too (⌘ acts as Ctrl).
+- **Typing**: tap ⌨ (top right) to show the keyboard; any input method works. A bar above the keyboard has Esc, Tab, Ctrl, Alt, Shift, Win, arrows etc. Tap Ctrl/Alt/Shift/Win to latch it, then press the next key for a shortcut.
+- The web client only accepts Tailscale and local connections. To disable it, add `WebPort=0` to `host.ini`.
+- The web client does not support clipboard, file transfer or microphone yet (use RCClient).
 
-## 檔案傳輸（RCClient 工具列「檔案傳輸」）
-- **本機 → 遠端**：把檔案或資料夾拖到遠端畫面上，或用選單「傳送檔案／資料夾到遠端…」。存到遠端桌面的「遠端傳來的檔案」資料夾。
-- **遠端 → 本機**：在遠端檔案總管選取檔案、按 **Ctrl+C**，再按「下載遠端檔案」。存到本機的「下載\RemoteControl」。
-- 同名檔案會自動改名為「檔名 (2)」，不會覆蓋。
-- 改遠端存放位置：在被控端 `host.ini` 加一行 `Inbox=D:\收件匣`，再從右下角圖示選「重新啟動」。
+## File transfer (RCClient toolbar "File transfer")
+- **Local → remote**: drag files or folders onto the remote screen, or use "Send files / folder to remote...". They are saved to a folder on the remote desktop.
+- **Remote → local**: select files in the remote File Explorer, press **Ctrl+C**, then click "Download remote files". They are saved to `Downloads\RemoteControl` on your PC.
+- Files with the same name are renamed to "name (2)" instead of being overwritten.
+- To change the remote folder: add `Inbox=D:\Inbox` to the host's `host.ini`, then choose "Restart" from the tray icon.
 
-## 隱私模式與斷線黑屏（連線視窗可勾選）
-- **隱私模式**：連線期間被控端螢幕蓋一層全黑畫面、游標也隱藏；控制端照樣看得到桌面。
-- **斷開後黑屏待命**：斷線後被控端保持全黑、亮度調到 0；有人在那台電腦前按鍵盤或動滑鼠就自動恢復。
-- **背光**：程式會自動判斷電腦類型（可用 `powercfg /a` 自己查）：
-  - **傳統待機（S3）的電腦**（多數桌機）：黑屏待命時會**真的關掉螢幕背光**，完全不亮；有人碰鍵盤滑鼠就恢復。
-  - **新式待機（S0）的電腦**（多數近年筆電）：只能做到「全黑 + 最低亮度」，背光會殘留一點，因為真的關掉螢幕就會待機斷線。
-- 開始功能表、工作檢視等少數系統畫面可能會蓋在黑幕上面。
+## Privacy mode and black-screen standby (options in the connect window)
+- **Privacy mode**: while connected, the remote screen is covered by a black overlay and the pointer is hidden; you still see the desktop normally.
+- **Black-screen standby after disconnect**: after you disconnect, the remote screen stays black with brightness at 0; it restores as soon as someone at that PC uses the keyboard or mouse.
+- **Backlight**: detected automatically (check yourself with `powercfg /a`):
+  - **Traditional standby (S3) PCs** (most desktops): the backlight is **really turned off** during standby — completely dark — and restores on keyboard/mouse input.
+  - **Modern Standby (S0) PCs** (most recent laptops): only "all black + minimum brightness" is possible, so a faint backlight remains, because really turning off the display would put the PC to sleep.
+- A few system screens such as the Start menu or Task View may appear above the black overlay.
 
-## 喚醒通知（Telegram + 相機拍照）
-- 被控端進入黑屏待命後，如果有人在那台電腦前按鍵盤或動滑鼠，就立刻用相機連拍約 3 秒，挑出最清晰的 3 張，透過 Telegram 機器人傳給你（相機會固定影格率減少動態模糊，逆光時會自動提亮人物）。
-- 每進入一次黑屏待命只通知一次；你自己從遠端連回去不會通知。
-- 設定方法請看上方「需要準備的東西 → Telegram 機器人（喚醒通知）教學」。
+## Wake alert (Telegram + camera)
+- After the remote PC enters black-screen standby, if someone uses its keyboard or mouse, it immediately takes a ~3-second camera burst, picks the 3 sharpest photos and sends them to you via your Telegram bot (the camera is kept at a fixed frame rate to reduce motion blur, and backlit faces are brightened).
+- One alert per standby; reconnecting remotely yourself does not trigger one.
+- For setup, see "What you need → Telegram bot (wake alert) tutorial" above.
 
-## 遠端麥克風（把控制端的聲音當成被控端的麥克風）
-- 被控端先安裝免費的 [VB-Audio Virtual Cable](https://vb-audio.com/Cable/)（以系統管理員執行 `VBCABLE_Setup_x64.exe` → Install Driver → 重新開機）。
-- 連線後按工具列「麥克風：關」切成「開」，被控端會自動把預設麥克風切到「CABLE Output」；關閉或斷線時自動切回。
+## Remote microphone (use your PC's mic as the remote PC's mic)
+- Install the free [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) on the remote PC (run `VBCABLE_Setup_x64.exe` as administrator → Install Driver → restart).
+- After connecting, switch the toolbar's "Mic: OFF" to "ON"; the remote PC switches its default microphone to "CABLE Output" automatically and switches back when you turn it off or disconnect.
 
-## 效能
-- 用 DXGI Desktop Duplication 擷取畫面，畫面沒變時幾乎不吃 CPU；不支援時自動改用 GDI。
-- 大範圍變動先用較低畫質送，停下來後自動補成清晰版。
-- 游標由控制端自己畫，移動不用等畫面。
-- **網路慢時自動降解析度**：被控端估計網路速度，太慢時（例如 Tailscale 走中繼）自動改送長寬各一半的畫面；區網或網路變快會自動換回。
-- 效能統計每 10 秒寫在被控端 `host.log`。
-- 檢查 Tailscale 是否直連：`tailscale ping <對方 IP>`，看到 `via DERP(...)` 就是走中繼（較慢）。
-- 被控端更新後，控制端的 RCClient 也建議換成同一版。
+## Interface language (Chinese / English)
+- **Host**: tray icon → "語言 / Language" → choose "中文" or "English"; the menu switches immediately.
+- **Client**: click "English" or "中文" at the bottom-left of the connect window.
+- **Web client**: the "English / 中文" button below the login form or in the ☰ menu (remembered per iPad).
+- On first run the language follows the Windows display language. The host and client on the same PC share the setting (stored in `%LOCALAPPDATA%\RemoteControl\lang.txt`).
 
-## 安全性
-- 密碼不在網路上傳送：用 PBKDF2-SHA256 推導金鑰做挑戰/回應，雙方互相驗證。
-- 畫面與鍵盤資料用 AES-256 加密 + HMAC-SHA256 防篡改。
-- 同一 IP 連續輸錯 5 次封鎖 10 分鐘；連線紀錄在 `%LOCALAPPDATA%\RemoteControl\host.log`。
-- 被控端只保存經 DPAPI 加密的金鑰，不保存明文密碼。
+## Performance
+- Screen capture uses DXGI Desktop Duplication, so an unchanged screen costs almost no CPU; GDI is used as a fallback.
+- Large changes are sent at lower quality first, then refined about 0.15 s after things stop moving.
+- The client draws the mouse pointer itself, so pointer movement does not wait for screen updates.
+- **Automatic lower resolution on slow networks**: the host estimates network speed; when it is too slow (e.g. Tailscale relayed through DERP) it sends half-width/half-height frames, and switches back on LAN or when the network gets faster.
+- Performance stats are written to the host's `host.log` every 10 seconds.
+- Check whether Tailscale is direct: `tailscale ping <other IP>` — `via DERP(...)` means relayed (slower).
+- After updating the host, update RCClient to the same version too.
 
-## 限制
-- 無法操作 Windows 鎖定畫面、登入畫面、UAC 安全桌面（Windows 對一般程式的限制）。被控端請不要鎖定畫面，或關閉 UAC 的「安全桌面」提示。
-- 不支援 Ctrl+Alt+Del、遠端聲音播放到控制端。
-- 畫面用 JPEG 差異傳輸，適合一般操作，不適合看影片、玩遊戲。
+## Security
+- The password is never sent over the network: a key derived with PBKDF2-SHA256 is used for challenge/response, and both sides verify each other.
+- Screen and keyboard data are encrypted with AES-256 and protected with HMAC-SHA256.
+- 5 wrong passwords from the same IP block it for 10 minutes; connections are logged in `%LOCALAPPDATA%\RemoteControl\host.log`.
+- The host only stores a DPAPI-encrypted key, never the plain password.
 
-## 介面語言（中文 / English）
-- **被控端**：右下角圖示 →「語言 / Language」→ 選「中文」或「English」，選單立即切換。
-- **控制端**：連線視窗左下角按「English」或「中文」。
-- **網頁版**：登入畫面下方或 ☰ 選單裡的「English / 中文」按鈕（每台 iPad 各自記住）。
-- 第一次使用時會依 Windows 顯示語言自動選擇；同一台電腦的被控端與控制端共用設定（存在 `%LOCALAPPDATA%\RemoteControl\lang.txt`）。
+## Limitations
+- Cannot control the Windows lock screen, sign-in screen or UAC secure desktop (a Windows restriction for normal programs). Do not lock the remote PC, or disable the UAC "secure desktop" prompt there.
+- No Ctrl+Alt+Del, and no remote audio playback to the client.
+- The screen is sent as JPEG diffs: fine for normal work, not for video or games.
 
-## 改密碼與移除
-- 改密碼：右下角圖示選「修改密碼」，或執行 `%LOCALAPPDATA%\RemoteControl\RCHost.exe --setup` 後重新啟動 RCHost。
-- 移除：執行 `Host` 資料夾裡的 `uninstall-host.cmd`。或以系統管理員 PowerShell 手動移除：
+## Change password / uninstall
+- Change password: tray icon → "Change password / port...", or run `%LOCALAPPDATA%\RemoteControl\RCHost.exe --setup` and restart RCHost.
+- Uninstall: run `uninstall-host.cmd` from the `Host` folder, or remove it manually in an administrator PowerShell:
 
 ```powershell
 Get-Process RCHost -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -255,6 +259,6 @@ netsh advfirewall firewall delete rule name="RemoteControl Host"
 Remove-Item "$env:LOCALAPPDATA\RemoteControl" -Recurse -Force
 ```
 
-## 授權
+## License
 
 [MIT License](LICENSE)

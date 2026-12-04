@@ -139,6 +139,9 @@ namespace RemoteControl
 
     class ConnectForm : Form
     {
+        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); base.OnLoad(e); }
+
+
         readonly TextBox addr = new TextBox(), pw = new TextBox(), nameBox = new TextBox();
         readonly ComboBox qual = new ComboBox(), hostList = new ComboBox();
         readonly Button addBtn = new Button(), delBtn = new Button();
@@ -160,7 +163,8 @@ namespace RemoteControl
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // 版面以開發機的字型大小設計：字型比較大的電腦（高 DPI、Windows 11 字型較寬）自動等比放大
+            AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Microsoft YaHei UI", 9f);
             ClientSize = new Size(400, 330);
 
@@ -447,12 +451,14 @@ namespace RemoteControl
             bar.GripStyle = ToolStripGripStyle.Hidden;
             AddButton(L.T("全屏 (Ctrl+Alt+F)", "Full screen (Ctrl+Alt+F)"), ToggleFullscreen);
             bar.Items.Add(new ToolStripSeparator());
-            AddButton(L.T("剪贴簿 → 远端", "Clipboard → Remote"), delegate
+            ToolStripButton clipUp = AddButton(L.T("把我複製的文字送到遠端", "Send my copied text to remote"), delegate
             {
                 string t = Clipboard.ContainsText() ? Clipboard.GetText() : "";
                 Send(Msg.Build(Proto.ClipSet, delegate (BinaryWriter w) { w.Write(t); }));
             });
-            AddButton(L.T("远端剪贴簿 → 本机", "Remote clipboard → Local"), delegate { Send(new byte[] { Proto.ClipGet }); });
+            ToolStripButton clipDown = AddButton(L.T("拿回遠端複製的文字", "Get text copied on remote"), delegate { Send(new byte[] { Proto.ClipGet }); });
+            clipUp.ToolTipText = L.T("先在這台電腦複製（Ctrl+C）一段文字，按這裡送過去，再到遠端按 Ctrl+V 貼上", "Copy text on this PC (Ctrl+C), click here, then press Ctrl+V on the remote PC to paste it");
+            clipDown.ToolTipText = L.T("先在遠端複製（Ctrl+C）一段文字，按這裡拿回來，再到這台電腦按 Ctrl+V 貼上", "Copy text on the remote PC (Ctrl+C), click here, then press Ctrl+V on this PC to paste it");
             bar.Items.Add(new ToolStripSeparator());
             AddButton(L.T("Win 键", "Win key"), delegate { SendKey(0x5B, true, true); SendKey(0x5B, false, true); });
             AddButton("Ctrl+Shift+Esc", delegate
@@ -767,11 +773,12 @@ namespace RemoteControl
             if (fullscreen) Text = xferLabel.Text;   // 全屏時工具列隱藏，至少在工作列標題看得到
         }
 
-        void AddButton(string text, EventHandler click)
+        ToolStripButton AddButton(string text, EventHandler click)
         {
             ToolStripButton b = new ToolStripButton(text);
             b.Click += delegate (object s, EventArgs e) { click(s, e); view.Focus(); };
             bar.Items.Add(b);
+            return b;
         }
 
         void Send(byte[] m)
@@ -1356,8 +1363,8 @@ namespace RemoteControl
                                 string text = r.ReadString();
                                 BeginInvoke((MethodInvoker)delegate
                                 {
-                                    if (text.Length > 0) { Clipboard.SetText(text); MessageBox.Show(this, L.T("已复制远端剪贴簿（", "Copied remote clipboard (") + text.Length + L.T(" 字元）", " chars)"), L.T("剪贴簿", "Clipboard")); }
-                                    else MessageBox.Show(this, L.T("远端剪贴簿没有文字", "The remote clipboard has no text"), L.T("剪贴簿", "Clipboard"));
+                                    if (text.Length > 0) { Clipboard.SetText(text); MessageBox.Show(this, L.T("已拿回遠端複製的文字（", "Got the text copied on the remote PC (") + text.Length + L.T(" 個字），現在可以在這台電腦按 Ctrl+V 貼上。", " characters). Press Ctrl+V on this PC to paste it."), L.T("複製貼上", "Copy & paste")); }
+                                    else MessageBox.Show(this, L.T("遠端目前沒有複製任何文字。請先在遠端選取文字按 Ctrl+C。", "Nothing is copied on the remote PC. Select text there and press Ctrl+C first."), L.T("複製貼上", "Copy & paste"));
                                 });
                                 break;
                             }
