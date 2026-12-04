@@ -265,6 +265,54 @@ namespace RemoteControl
         /// </summary>
         public static System.Collections.Generic.List<byte[]> TakeBurst(int totalMs, int shots)
         {
+            long[] score, at; int w, h;
+            byte[][] best = Capture(totalMs, shots, out score, out at, out w, out h);
+            System.Text.StringBuilder st = new System.Text.StringBuilder(LastStats + ", 選中:");
+            System.Collections.Generic.List<byte[]> result = new System.Collections.Generic.List<byte[]>();
+            for (int i = 0; i < best.Length; i++)
+            {
+                if (best[i] == null) continue;
+                st.Append(" " + at[i] + "ms/" + score[i] / 1000 + "k");
+                result.Add(Encode(best[i], w, h));
+                best[i] = null;
+            }
+            LastStats = st.ToString();
+            if (result.Count == 0) throw new Exception(L.T("相機沒有送出畫面", "The camera sent no frames"));
+            return result;
+        }
+
+        /// <summary>
+        /// 類似 Live Photo：連拍 totalMs 毫秒，分成很多小段各留最清晰的一張，
+        /// 再用臉部偵測挑出正臉最大最清楚的那張，只回傳這一張。都沒有臉時回傳最清晰的一張。
+        /// </summary>
+        public static byte[] TakeFaceShot(int totalMs)
+        {
+            long[] score, at; int w, h;
+            int slots = Math.Max(1, totalMs / 250);    // 每 0.25 秒一張候選
+            byte[][] cand = Capture(totalMs, slots, out score, out at, out w, out h);
+            System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+            double[] face = Face.Score(cand, w, h);
+            long faceMs = sw.ElapsedMilliseconds;
+            double maxFace = 0;
+            if (face != null) foreach (double f in face) if (f > maxFace) maxFace = f;
+            int pick = -1, faces = 0;
+            for (int i = 0; i < cand.Length; i++)
+            {
+                if (cand[i] == null) continue;
+                if (face != null && face[i] > 0) faces++;
+                // 有臉時：只看臉夠大的（至少最大臉的 70%），其中挑最清晰的；沒臉時：直接挑最清晰的
+                if (maxFace > 0 && face[i] < maxFace * 0.7) continue;
+                if (pick < 0 || score[i] > score[pick]) pick = i;
+            }
+            if (pick < 0) throw new Exception(L.T("相機沒有送出畫面", "The camera sent no frames"));
+            LastStats += ", 臉部偵測 " + (face == null ? "不可用(" + Face.LastError + ")" : faces + "/" + cand.Length + " 張有臉, " + faceMs + " ms")
+                + ", 選中: " + at[pick] + "ms/" + score[pick] / 1000 + "k" + (maxFace > 0 ? "/臉 " + (face[pick] * 100).ToString("0.0") + "%" : "/無臉");
+            return Encode(cand[pick], w, h);
+        }
+
+        /// <summary>連續讀 totalMs 毫秒的畫面，平均分成 shots 段，每段留最清晰的一張（BGRA 原始畫面）。</summary>
+        static byte[][] Capture(int totalMs, int shots, out long[] bestScore, out long[] bestAt, out int w, out int h)
+        {
             System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
             Check(MFStartup(0x20070, 1), L.T("Media Foundation 啟動", "Media Foundation startup"));
             IntPtr attr = IntPtr.Zero, arr = IntPtr.Zero, source = IntPtr.Zero, rattr = IntPtr.Zero, reader = IntPtr.Zero, mt = IntPtr.Zero, curMt = IntPtr.Zero;
@@ -308,7 +356,7 @@ namespace RemoteControl
                 Check(Call<GetMediaTypeFn>(reader, 6)(reader, FIRST_VIDEO_STREAM, out curMt), L.T("讀取相機格式", "Read camera format"));
                 ulong fs;
                 Check(Call<GetUINT64Fn>(curMt, 8)(curMt, ref MT_FRAME_SIZE, out fs), L.T("讀取解析度", "Read resolution"));
-                int w = (int)(fs >> 32), h = (int)(fs & 0xffffffff);
+                w = (int)(fs >> 32); h = (int)(fs & 0xffffffff);
                 uint strideU;
                 int stride = Call<GetUINT32Fn>(curMt, 7)(curMt, ref MT_DEFAULT_STRIDE, out strideU) >= 0 ? (int)strideU : w * 4;
                 if (w <= 0 || h <= 0 || w > 8192 || h > 8192) throw new Exception(L.T("相機解析度不正確: ", "Invalid camera resolution: ") + w + "x" + h);
@@ -317,8 +365,8 @@ namespace RemoteControl
                 if (shots < 1) shots = 1;
                 ReadSampleFn read = Call<ReadSampleFn>(reader, 9);
                 byte[][] best = new byte[shots][];
-                long[] bestScore = new long[shots];
-                long[] bestAt = new long[shots];
+                bestScore = new long[shots];
+                bestAt = new long[shots];
                 for (int i = 0; i < shots; i++) bestScore[i] = -1;
                 byte[] tmp = new byte[w * h * 4];
                 long firstMs = -1;
@@ -372,19 +420,9 @@ namespace RemoteControl
                     if (clock.ElapsedMilliseconds > openMs + totalMs + 8000) throw new Exception(L.T("相機沒有送出畫面", "The camera sent no frames"));
                 }
 
-                System.Text.StringBuilder st = new System.Text.StringBuilder();
-                st.Append(w + "x" + h + ", 開相機 " + openMs + " ms, 第一張 " + firstMs + " ms, " + got + " 張 (" + (got * 1000 / Math.Max(1, totalMs)) + " 張/秒), 曝光優先 " + ExposureInfo + ", 選中:");
-                System.Collections.Generic.List<byte[]> result = new System.Collections.Generic.List<byte[]>();
-                for (int i = 0; i < shots; i++)
-                {
-                    if (best[i] == null) continue;
-                    st.Append(" " + (firstMs + bestAt[i]) + "ms/" + bestScore[i] / 1000 + "k");
-                    result.Add(Encode(best[i], w, h));
-                    best[i] = null;
-                }
-                LastStats = st.ToString();
-                if (result.Count == 0) throw new Exception(L.T("相機沒有送出畫面", "The camera sent no frames"));
-                return result;
+                LastStats = w + "x" + h + ", 開相機 " + openMs + " ms, 第一張 " + firstMs + " ms, " + got + " 張 (" + (got * 1000 / Math.Max(1, totalMs)) + " 張/秒), 曝光優先 " + ExposureInfo;
+                for (int i = 0; i < shots; i++) bestAt[i] += firstMs;
+                return best;
             }
             finally
             {

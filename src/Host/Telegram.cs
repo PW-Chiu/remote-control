@@ -198,11 +198,11 @@ namespace RemoteControl
             if (!s.Ready) return L.T("還沒設定 Telegram", "Telegram is not set up");
             string caption = (test ? L.T("🔔 測試：", "🔔 Test: ") : "⚠️ ") + Environment.MachineName + L.T(" 在 ", " at ") + when.ToString("yyyy-MM-dd HH:mm:ss") +
                 (test ? L.T(" 測試通知", " test notification") : L.T(" 被喚醒了（黑屏待命中有人動了鍵盤或滑鼠）", " was woken up (someone used the keyboard or mouse during black-screen standby)"));
-            System.Collections.Generic.List<byte[]> photo = null;
+            byte[] photo = null;
             if (s.Photo)
             {
-                // 一喚醒就馬上開相機連拍約 3 秒，分 3 段各挑最清晰的一張（人在動時也比較有機會拍清楚）
-                try { photo = Camera.TakeBurst(3000, 3); Log.Write("相機連拍: " + Camera.LastStats); }
+                // 一喚醒就馬上連拍約 3 秒（類似 Live Photo），用臉部偵測挑正臉最清楚的一張
+                try { photo = Camera.TakeFaceShot(3000); Log.Write("相機連拍: " + Camera.LastStats); }
                 catch (Exception ex) { caption += "\n" + L.T("（拍照失敗：", "(Camera failed: ") + ex.Message + L.T("）", ")"); }
             }
             // 網路可能剛恢復：失敗就隔一段時間再試
@@ -213,18 +213,7 @@ namespace RemoteControl
                 if (wait > 0) Thread.Sleep(wait * 1000);
                 try
                 {
-                    if (photo != null && photo.Count > 1)
-                    {
-                        try { TelegramApi.SendPhotos(s.Token, s.ChatId, caption, photo); }
-                        catch (Exception ex)
-                        {
-                            // 相簿傳送失敗（例如太大）：改傳一張
-                            Log.Write("相簿傳送失敗，改傳單張: " + ex.Message);
-                            photo = photo.GetRange(0, 1);
-                            TelegramApi.SendPhoto(s.Token, s.ChatId, caption, photo[0]);
-                        }
-                    }
-                    else if (photo != null) TelegramApi.SendPhoto(s.Token, s.ChatId, caption, photo[0]);
+                    if (photo != null) TelegramApi.SendPhoto(s.Token, s.ChatId, caption, photo);
                     else TelegramApi.SendMessage(s.Token, s.ChatId, caption);
                     if (!test) Log.Write("已傳送喚醒通知到 Telegram" + (photo != null ? "（含相機照片）" : ""));
                     return null;
@@ -264,7 +253,7 @@ namespace RemoteControl
             help.SetBounds(16, 12, 490, 150);
             help.Text =
                 L.T("斷線後進入黑屏待命時，如果有人在這台電腦前按鍵盤或動滑鼠，\r\n", "If someone uses this PC's keyboard or mouse during black-screen standby, ") +
-                L.T("就用相機連拍 3 張照片，透過 Telegram 機器人傳給你（每次黑屏只通知一次）。\r\n\r\n", "the camera takes 3 photos and your Telegram bot sends them to you (once per standby).\r\n\r\n") +
+                L.T("就用相機連拍 3 秒、挑出正臉最清楚的一張，透過 Telegram 機器人傳給你（每次黑屏只通知一次）。\r\n\r\n", "the camera shoots for 3 seconds, picks the clearest frontal face and your Telegram bot sends it to you (once per standby).\r\n\r\n") +
                 L.T("1. 在 Telegram 搜尋 @BotFather，傳送 /newbot，照指示建立機器人。\r\n", "1. In Telegram, open @BotFather, send /newbot and follow the steps.\r\n") +
                 L.T("2. 把 BotFather 給的金鑰（token）貼到下面。\r\n", "2. Paste the token from BotFather below.\r\n") +
                 L.T("3. 在 Telegram 打開你的機器人，按「開始」（或傳任意訊息）。\r\n", "3. Open your bot in Telegram and press Start (or send any message).\r\n") +

@@ -10,7 +10,7 @@ A small AnyDesk-style remote desktop made of just two programs. **No runtime to 
 | `RCClient.exe` | **Your PC** (the controller) | Open it when needed, enter IP + password and connect |
 | Web client | iPad / phone | No app needed: open the remote PC's address in Safari (requires Tailscale) |
 
-Features: GPU screen capture (DXGI), encrypted connection, copy & paste text between the PCs, file transfer, remote microphone, privacy mode (remote screen goes black), black-screen standby after disconnect, automatic lower resolution on slow networks, wake alerts with camera burst photos via Telegram, Chinese / English UI.
+Features: GPU screen capture (DXGI), encrypted connection, copy & paste text between the PCs, file transfer, remote microphone, privacy mode (remote screen goes black), black-screen standby after disconnect, automatic lower resolution on slow networks, wake alerts via Telegram with a face-picked camera photo, Chinese / English UI.
 
 > Requirements: Windows 10 / 11 (.NET Framework 4.8, built in since Windows 10 1903). Privacy mode needs Windows 10 2004 or later.
 
@@ -63,11 +63,11 @@ When the remote PC is in "black-screen standby after disconnect" and someone tou
 3. Make sure "Take photos when woken" is ticked (untick it for text-only alerts).
 4. Click "**Link bot**": on success Telegram receives "✅ Remote Control (PC name) is linked".
    - If it says "Found bot ..., but it has not received your message yet": go back to Telegram, press Start or send any message to your bot, then click "Link bot" again.
-5. Click "**Test**": the camera light turns on for about 3 seconds and Telegram receives a set of 3 test photos.
+5. Click "**Test**": the camera light turns on for about 3 seconds and Telegram receives one test photo.
 6. If everything looks fine, click "**Save**".
 
 *How it works afterwards*
-- When you disconnect with "Keep remote screen black after disconnect" ticked (or use "Black screen now" from the tray icon), the remote PC goes into standby. The first time someone touches the keyboard or mouse, the camera **starts a ~3-second burst right away** (first frame in about 0.5 s). The burst is split into 3 parts and the sharpest frame of each part is picked automatically, so you get 3 photos — even a person walking by is more likely to be captured clearly.
+- When you disconnect with "Keep remote screen black after disconnect" ticked (or use "Black screen now" from the tray icon), the remote PC goes into standby. The first time someone touches the keyboard or mouse, the camera **starts a ~3-second burst right away** (first frame in about 0.5 s). Like a Live Photo, it keeps a dozen candidate frames from the burst, uses Windows' built-in face detection to find the frames with a clear frontal face, and sends you **the single sharpest one with the largest face**. If no face is found, the sharpest frame is sent. A person walking by is much more likely to be captured clearly, facing the camera.
 - **One alert per standby**: the next alert is only sent after the PC enters standby again. Reconnecting remotely yourself does not trigger an alert.
 - If the network is down, it retries for a few minutes.
 - To turn it off: click "Turn off" in the same window.
@@ -214,7 +214,7 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 - A few system screens such as the Start menu or Task View may appear above the black overlay.
 
 ## Wake alert (Telegram + camera)
-- After the remote PC enters black-screen standby, if someone uses its keyboard or mouse, it immediately takes a ~3-second camera burst, picks the 3 sharpest photos and sends them to you via your Telegram bot (the camera is kept at a fixed frame rate to reduce motion blur, and backlit faces are brightened).
+- After the remote PC enters black-screen standby, if someone uses its keyboard or mouse, it immediately takes a ~3-second camera burst, picks the one photo with the clearest frontal face (Windows built-in face detection) and sends it to you via your Telegram bot (the camera is kept at a fixed frame rate to reduce motion blur, and backlit faces are brightened).
 - One alert per standby; reconnecting remotely yourself does not trigger one.
 - For setup, see "What you need → Telegram bot (wake alert) tutorial" above.
 
