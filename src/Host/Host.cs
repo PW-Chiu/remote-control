@@ -21,6 +21,7 @@ namespace RemoteControl
     static class HostProgram
     {
         public static string Dir = AppDomain.CurrentDomain.BaseDirectory;
+        static System.Threading.Timer logTimer;   // 定期清理連線紀錄（保留參考，避免被回收）
         public static string ConfigPath { get { return Path.Combine(Dir, "host.ini"); } }
 
         [STAThread]
@@ -71,6 +72,8 @@ namespace RemoteControl
             HostConfig cfg;
             try { cfg = HostConfig.Load(ConfigPath); }
             catch (Exception ex) { Log.Write("读取设定失败: " + ex.Message); return; }
+            // 連線紀錄：啟動時與之後每 6 小時刪掉超過保留天數的部分
+            logTimer = new System.Threading.Timer(delegate { Log.Prune(); }, null, 0, 6 * 3600 * 1000);
 
             HostServer server = new HostServer(cfg);
             Thread t = new Thread(server.Run);
@@ -99,6 +102,10 @@ namespace RemoteControl
     static class Log
     {
         static readonly object l = new object();
+        /// <summary>連線紀錄保留天數（host.ini 可用 LogDays=天數 修改，0 = 不自動刪除）。</summary>
+        public static int KeepDays = 5;
+        static DateTime lastPrune = DateTime.MinValue;
+
         public static void Write(string s)
         {
             try
@@ -106,6 +113,7 @@ namespace RemoteControl
                 lock (l)
                 {
                     string p = Path.Combine(HostProgram.Dir, "host.log");
+                    if ((DateTime.Now - lastPrune).TotalHours >= 6) { lastPrune = DateTime.Now; PruneLocked(p); }
                     if (File.Exists(p) && new FileInfo(p).Length > 1024 * 1024)
                     {
                         string old = p + ".old";
@@ -117,8 +125,41 @@ namespace RemoteControl
             }
             catch { }
         }
-    }
 
+        /// <summary>啟動時與之後每 6 小時：刪掉超過 KeepDays 天的紀錄。</summary>
+        public static void Prune()
+        {
+            try { lock (l) { lastPrune = DateTime.Now; PruneLocked(Path.Combine(HostProgram.Dir, "host.log")); } }
+            catch { }
+        }
+
+        static void PruneLocked(string p)
+        {
+            if (KeepDays <= 0) return;
+            DateTime cutoff = DateTime.Now.AddDays(-KeepDays);
+            try
+            {
+                // 舊的備份檔：整個檔案都超過期限就刪掉
+                string old = p + ".old";
+                if (File.Exists(old) && File.GetLastWriteTime(old) < cutoff) File.Delete(old);
+                if (!File.Exists(p)) return;
+                string[] lines = File.ReadAllLines(p, Encoding.UTF8);
+                int first = lines.Length;      // 第一筆沒過期的紀錄
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    DateTime t;
+                    if (lines[i].Length >= 19 && DateTime.TryParseExact(lines[i].Substring(0, 19), "yyyy-MM-dd HH:mm:ss",
+                            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t) && t >= cutoff)
+                    { first = i; break; }
+                }
+                if (first == 0) return;
+                string[] keep = new string[lines.Length - first];
+                Array.Copy(lines, first, keep, 0, keep.Length);
+                File.WriteAllLines(p, keep, new UTF8Encoding(false));
+            }
+            catch { }
+        }
+    }
     class HostConfig
     {
         public int Port = Proto.DefaultPort;
@@ -149,6 +190,7 @@ namespace RemoteControl
                 else if (k == "key") prot = Convert.FromBase64String(v);
                 else if (k == "inbox" && v.Length > 0) c.Inbox = Environment.ExpandEnvironmentVariables(v);
                 else if (k == "webport") c.WebPort = int.Parse(v);
+                else if (k == "logdays") Log.KeepDays = Math.Max(0, int.Parse(v));
                 else if (k == "weballowlan") c.WebAllowLan = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase);
             }
             if (c.Salt == null || c.Salt.Length != 16 || prot == null) throw new InvalidDataException(L.T("host.ini 不完整，请执行 RCHost.exe --setup", "host.ini is incomplete, please run RCHost.exe --setup"));

@@ -235,6 +235,7 @@ powercfg /requests
 - 密碼不在網路上傳送：用 PBKDF2-SHA256 推導金鑰做挑戰/回應，雙方互相驗證。
 - 畫面與鍵盤資料用 AES-256 加密 + HMAC-SHA256 防篡改。
 - 同一 IP 連續輸錯 5 次封鎖 10 分鐘；連線紀錄在 `%LOCALAPPDATA%\RemoteControl\host.log`。
+- 連線紀錄會自動清理：超過 **5 天**的紀錄會自動刪除（開機啟動時與之後每 6 小時檢查一次）。想保留久一點，在 `host.ini` 加一行 `LogDays=10`（天數）；`LogDays=0` 則不自動刪除。
 - 被控端只保存經 DPAPI 加密的金鑰，不保存明文密碼。
 
 ## 限制

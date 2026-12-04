@@ -241,6 +241,7 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 - The password is never sent over the network: a key derived with PBKDF2-SHA256 is used for challenge/response, and both sides verify each other.
 - Screen and keyboard data are encrypted with AES-256 and protected with HMAC-SHA256.
 - 5 wrong passwords from the same IP block it for 10 minutes; connections are logged in `%LOCALAPPDATA%\RemoteControl\host.log`.
+- The log cleans itself: entries older than **5 days** are deleted automatically (at startup and every 6 hours). To keep them longer, add `LogDays=10` (number of days) to `host.ini`; `LogDays=0` turns automatic cleanup off.
 - The host only stores a DPAPI-encrypted key, never the plain password.
 
 ## Limitations
