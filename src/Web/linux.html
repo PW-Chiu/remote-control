@@ -118,6 +118,27 @@
   #reconn { position:absolute; left:50%; top:10px; transform:translateX(-50%); background:rgba(229,72,77,.9); color:#fff; padding:6px 14px; border-radius:16px; font-size:13px; z-index:6; }
 
 
+  /* 檔案預覽（在頁面裡，不開新分頁） */
+  #pv { position:fixed; inset:0; z-index:30; display:flex; flex-direction:column; background:#0e1013; }
+  #pvbar { flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 10px) 8px calc(env(safe-area-inset-left) + 10px);
+    background:rgba(24,26,30,.72); -webkit-backdrop-filter:blur(24px) saturate(1.6); backdrop-filter:blur(24px) saturate(1.6); border-bottom:.5px solid rgba(255,255,255,.1); }
+  #pvbar .title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; padding:0 4px; }
+  #pvbar a, #pvbar button { height:36px; padding:0 14px; border-radius:999px; border:.5px solid rgba(255,255,255,.14); background:rgba(255,255,255,.08); color:#fff;
+    text-decoration:none; display:flex; align-items:center; font-size:15px; box-shadow:inset 0 1px 0 rgba(255,255,255,.12); }
+  #pvbody { flex:1; min-height:0; overflow:auto; -webkit-overflow-scrolling:touch; position:relative; }
+  #pvbody pre { margin:0; padding:12px 14px calc(env(safe-area-inset-bottom) + 12px); font:13px/1.45 ui-monospace, Menlo, monospace; color:#e6e6e6;
+    white-space:pre-wrap; word-break:break-word; -webkit-user-select:text; user-select:text; }
+  #pvbody iframe { width:100%; height:100%; border:0; background:#fff; display:block; }
+  #pvbody video, #pvbody audio { display:block; max-width:100%; max-height:100%; margin:auto; }
+  #pvbody .center { position:absolute; inset:0; display:flex; flex-direction:column; gap:14px; align-items:center; justify-content:center; color:#aaa; text-align:center; padding:20px; }
+  #pvbody .note { padding:8px 14px; color:#f5c26b; font-size:13px; border-bottom:.5px solid rgba(255,255,255,.08); }
+
+  /* 檔案欄和終端機中間可以拖的分隔線 */
+  #split { flex:0 0 12px; margin:0 -6px; position:relative; z-index:6; cursor:col-resize; touch-action:none; }
+  #split::after { content:''; position:absolute; left:50%; top:50%; width:5px; height:44px; margin:-22px 0 0 -2.5px; border-radius:3px; background:rgba(255,255,255,.28); transition:background .15s, height .15s; }
+  #split.drag::after, #split:hover::after { background:rgba(255,255,255,.6); height:64px; margin-top:-32px; }
+  @media (max-width: 860px) { #split { position:absolute; top:0; bottom:0; margin:0; width:24px; z-index:7; } }
+
   /* ===== 連線中的畫面：深色 Liquid Glass（Glisse 深色配色：玻璃 rgb(40 40 40 / .62)、細亮邊）===== */
   #top { background:rgba(24,26,30,.72); -webkit-backdrop-filter:blur(24px) saturate(1.6); backdrop-filter:blur(24px) saturate(1.6); border-bottom:.5px solid rgba(255,255,255,.1); }
   .tb, #fbar button, #keys button, .sheet .acts button, .sheet .btnrow button {
@@ -245,6 +266,7 @@
       <div id="fstatus"></div>
       <input type="file" id="upFile" multiple class="hidden">
     </div>
+    <div id="split" title="拖曳調整寬度"></div>
     <div id="termWrap">
       <div id="term"></div>
       <div id="keys">
@@ -266,6 +288,12 @@
   <div id="vbar"><div class="title" id="vtitle"></div>
     <a id="vdl" data-en="Download">下載</a><a id="vopen" target="_blank" data-en="Open">原圖</a><button id="vclose">✕</button></div>
   <button class="vnav" id="vprev">‹</button><button class="vnav" id="vnext">›</button>
+</div>
+
+<div id="pv" class="hidden">
+  <div id="pvbar"><div class="title" id="pvtitle"></div>
+    <a id="pvdl" data-en="Download">下載</a><button id="pvclose">✕</button></div>
+  <div id="pvbody"></div>
 </div>
 
 <div id="toast" class="hidden"></div>
@@ -636,7 +664,7 @@ function actions(it) {
   if (it.d) html += '<button data-a="open">📂 ' + T('開啟資料夾', 'Open folder') + '</button><button data-a="cd">⌨ ' + T('在終端機 cd 到這裡', 'cd here in terminal') + '</button>';
   else {
     if (IMG.test(it.n)) html += '<button data-a="view">🖼 ' + T('看圖片', 'View image') + '</button>';
-    html += '<button data-a="open">👁 ' + T('開啟（在新分頁預覽）', 'Open (preview in new tab)') + '</button><button data-a="dl">⬇ ' + T('下載到 iPad', 'Download to iPad') + '</button>';
+    html += '<button data-a="open">👁 ' + T('預覽', 'Preview') + '</button><button data-a="dl">⬇ ' + T('下載到 iPad', 'Download to iPad') + '</button>';
   }
   html += '<button data-a="ren">✎ ' + T('重新命名', 'Rename') + '</button><button data-a="rm" class="danger">🗑 ' + T('刪除', 'Delete') + '</button>' +
     '<button data-a="x">' + T('取消', 'Cancel') + '</button></div>';
@@ -646,7 +674,7 @@ function actions(it) {
     if (a === 'open' && it.d) ls(full);
     else if (a === 'cd') { sendBytes('cd ' + shq(full) + '\r'); term.focus(); }
     else if (a === 'view') openViewer(it);
-    else if (a === 'open') window.open(fileUrl(full, false), '_blank');
+    else if (a === 'open') preview(it, full);
     else if (a === 'dl') download(full);
     else if (a === 'ren') { const n = prompt(T('新名稱：', 'New name:'), it.n); if (n && n !== it.n && n.indexOf('/') < 0) send({ t: 'rename', p: full, to: joinPath(curPath, n) }); }
     else if (a === 'rm') { if (confirm(T('確定刪除？刪除後無法復原：\n', 'Delete permanently? This cannot be undone:\n') + full + (it.d ? T('\n（整個資料夾和裡面的所有東西）', '\n(the whole folder and everything in it)') : ''))) send({ t: 'rm', p: full }); }
@@ -777,6 +805,73 @@ addEventListener('keydown', e => {
   });
   v.addEventListener('wheel', e => { e.preventDefault(); zoomAt(vs.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });
   addEventListener('resize', () => { if (!v.classList.contains('hidden') && vs.w) resetView(); });
+})();
+
+// ===== 檔案預覽：在頁面裡顯示（iPad 加到主畫面時開新分頁常常是一片空白）=====
+const TXT = /\.(txt|log|md|csv|tsv|py|c|h|cpp|hpp|cc|java|js|ts|css|sh|bash|zsh|csh|tcsh|ya?ml|xml|ini|cfg|conf|toml|m|r|go|rs|tex|bib|out|err|dat|in|f|f90|cu|cs|rb|pl|sql|mk|cmake|json|ipynb|html?|svg|gitignore|env|lock|sbatch|slurm|pbs|job)$/i;
+const PDF = /\.pdf$/i, VID = /\.(mp4|m4v|mov|webm)$/i, AUD = /\.(mp3|wav|m4a|aac|flac|ogg)$/i;
+const PV_MAX = 2 * 1024 * 1024;
+function closePreview() { $('pv').classList.add('hidden'); $('pvbody').innerHTML = ''; }
+$('pvclose').onclick = closePreview;
+async function preview(it, full) {
+  if (IMG.test(it.n)) { openViewer(it); return; }
+  const body = $('pvbody');
+  $('pvtitle').textContent = it.n + '  (' + fmtSize(it.s) + ')';
+  $('pvdl').href = fileUrl(full, true); $('pvdl').setAttribute('download', it.n);
+  body.innerHTML = '<div class="center">' + T('載入中…', 'Loading...') + '</div>';
+  $('pv').classList.remove('hidden');
+  const url = fileUrl(full, false);
+  if (PDF.test(it.n)) { body.innerHTML = '<iframe src="' + url + '"></iframe>'; return; }
+  if (VID.test(it.n)) { body.innerHTML = '<video controls playsinline src="' + url + '"></video>'; return; }
+  if (AUD.test(it.n)) { body.innerHTML = '<div class="center"><audio controls src="' + url + '"></audio></div>'; return; }
+  // 其他：讀開頭一段，像文字就當文字顯示（沒有副檔名的設定檔、log 也看得到）
+  try {
+    const r = await fetch(url, { headers: { Range: 'bytes=0-' + (PV_MAX - 1) } });
+    if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+    const buf = new Uint8Array(await r.arrayBuffer());
+    if ($('pv').classList.contains('hidden')) return;
+    let bad = 0; const n = Math.min(buf.length, 8192);
+    for (let i = 0; i < n; i++) { const c = buf[i]; if (c === 0 || (c < 9) || (c > 13 && c < 32 && c !== 27)) bad++; }
+    if (!TXT.test(it.n) && n > 0 && bad > n * 0.02) {
+      body.innerHTML = '<div class="center"><div>' + T('這種檔案無法預覽', "This kind of file can't be previewed") + '</div><a class="ghost" style="color:#fff;text-decoration:none" href="' +
+        fileUrl(full, true) + '" download="' + esc(it.n) + '">⬇ ' + T('下載到 iPad', 'Download to iPad') + '</a></div>';
+      return;
+    }
+    const text = new TextDecoder('utf-8').decode(buf);
+    body.innerHTML = (it.s > buf.length ? '<div class="note">' + T('檔案太大，只顯示前 ', 'File is large; showing the first ') + fmtSize(buf.length) + T('，完整內容請下載', '. Download it for the rest.') + '</div>' : '') + '<pre></pre>';
+    body.querySelector('pre').textContent = text;
+  } catch (e) {
+    body.innerHTML = '<div class="center">' + esc(T('無法讀取：', "Couldn't read it: ") + e.message) + '</div>';
+  }
+}
+
+// ===== 檔案欄 / 終端機中間的分隔線：拖曳調整寬度（記在這台 iPad）=====
+(function () {
+  const sp = $('split'), files = $('files');
+  function narrow() { return matchMedia('(max-width: 860px)').matches; }
+  function place() { if (narrow()) sp.style.left = (files.offsetWidth - 12) + 'px'; else sp.style.left = ''; }
+  function apply(px) {
+    const max = Math.max(260, $('body').clientWidth - 220);
+    px = Math.max(200, Math.min(px, max));
+    files.style.flexBasis = px + 'px'; files.style.width = px + 'px'; files.style.maxWidth = 'none'; files.style.minWidth = '0';
+    place();
+    return px;
+  }
+  const saved = store.get('filesW', 0);
+  if (saved) apply(saved);
+  let drag = null;
+  sp.addEventListener('pointerdown', e => {
+    if (files.classList.contains('hidden') || getComputedStyle(files).display === 'none') return;
+    drag = { x: e.clientX, w: files.getBoundingClientRect().width };
+    sp.setPointerCapture(e.pointerId); sp.classList.add('drag'); e.preventDefault();
+  });
+  sp.addEventListener('pointermove', e => { if (drag) { apply(drag.w + e.clientX - drag.x); if (term) doFit(); } });
+  function end() { if (!drag) return; drag = null; sp.classList.remove('drag'); store.set('filesW', files.getBoundingClientRect().width); if (term) setTimeout(doFit, 30); }
+  sp.addEventListener('pointerup', end); sp.addEventListener('pointercancel', end);
+  addEventListener('resize', () => { const w = store.get('filesW', 0); if (w) apply(w); else place(); });
+  // 檔案欄打開 / 關上時，分隔線跟著出現 / 消失
+  new MutationObserver(() => { sp.style.display = files.classList.contains('hidden') ? 'none' : ''; place(); }).observe(files, { attributes: true, attributeFilter: ['class', 'style'] });
+  sp.style.display = files.classList.contains('hidden') ? 'none' : '';
 })();
 
 // ---------- 開始 ----------

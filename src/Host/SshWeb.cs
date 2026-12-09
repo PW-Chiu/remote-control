@@ -1,4 +1,4 @@
-﻿// 網頁版的「連 Linux（SSH）」：iPad 只負責顯示，真正的 SSH / SFTP 連線由這台電腦（被控端）建立。
+// 網頁版的「連 Linux（SSH）」：iPad 只負責顯示，真正的 SSH / SFTP 連線由這台電腦（被控端）建立。
 // 所以學校 VPN 只要在這台電腦上連線（FortiClient），iPad 不需要裝 VPN。
 //
 // /ssh            WebSocket：第一則文字訊息是連線密碼（跟遠端桌面相同），之後
@@ -310,10 +310,13 @@ namespace RemoteControl
             }
             string name = Path.GetFileName(p);
             string disp = (download ? "attachment" : "inline") + "; filename=\"" + Ascii(name) + "\"; filename*=UTF-8''" + Uri.EscapeDataString(name);
-            string extra = "Content-Disposition: " + disp + "\r\nAccept-Ranges: bytes\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox\r\n";
+            string mime = download ? "application/octet-stream" : Mime(name);
+            // 不會執行程式的格式（PDF、影片、聲音、點陣圖）不加 sandbox：Safari 對加了 sandbox 的 PDF 只顯示一片空白
+            bool inert = mime == "application/pdf" || mime.StartsWith("video/") || mime.StartsWith("audio/") || (mime.StartsWith("image/") && mime != "image/svg+xml");
+            string extra = "Content-Disposition: " + disp + "\r\nAccept-Ranges: bytes\r\nX-Content-Type-Options: nosniff\r\n" + (inert ? "" : "Content-Security-Policy: sandbox\r\n");
             if (partial) extra += "Content-Range: bytes " + start + "-" + end + "/" + size + "\r\n";
             long len = size == 0 ? 0 : end - start + 1;
-            Head(ns, partial ? "206 Partial Content" : "200 OK", download ? "application/octet-stream" : Mime(name), len, extra);
+            Head(ns, partial ? "206 Partial Content" : "200 OK", mime, len, extra);
             if (len == 0) return;
             using (SftpFileStream fs = b.Sftp.OpenRead(p))
             {
