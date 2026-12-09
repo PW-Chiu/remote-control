@@ -37,7 +37,9 @@ namespace RemoteControl
             close.Click += delegate { CloseTab(tabs.SelectedTab); };
             ToolStripButton reconnect = new ToolStripButton(L.T("重新連線", "Reconnect"));
             reconnect.Click += delegate { SshSession s = Current; if (s != null) s.Reconnect(); };
-            bar.Items.AddRange(new ToolStripItem[] { add, new ToolStripSeparator(), reconnect, close });
+            ToolStripButton cheat = new ToolStripButton(L.T("指令速查（Ctrl+Shift+H）", "Commands (Ctrl+Shift+H)"));
+            cheat.Click += delegate { ShowCheats(); };
+            bar.Items.AddRange(new ToolStripItem[] { add, new ToolStripSeparator(), reconnect, close, new ToolStripSeparator(), cheat });
 
             tabs.Dock = DockStyle.Fill;
             tabs.SelectedIndexChanged += delegate { SshSession s = Current; if (s != null) s.FocusTerminal(); };
@@ -82,6 +84,17 @@ namespace RemoteControl
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static void RunCore() { using (SshForm f = new SshForm()) f.ShowDialog(); }
+
+        CheatForm cheats;
+        void ShowCheats()
+        {
+            if (cheats == null || cheats.IsDisposed)
+            {
+                cheats = new CheatForm(delegate (string t) { SshSession s = Current; if (s != null) { s.SendText(t); s.FocusTerminal(); } });
+                cheats.Owner = this;
+            }
+            cheats.ShowSearch();
+        }
 
         SshSession Current { get { return tabs.SelectedTab == null ? null : tabs.SelectedTab.Tag as SshSession; } }
 
@@ -155,6 +168,7 @@ namespace RemoteControl
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == (Keys.Control | Keys.Shift | Keys.T)) { NewSession(); return true; }
+            if (keyData == (Keys.Control | Keys.Shift | Keys.H)) { ShowCheats(); return true; }
             if (keyData == (Keys.Control | Keys.Tab) && tabs.TabCount > 1) { tabs.SelectedIndex = (tabs.SelectedIndex + 1) % tabs.TabCount; return true; }
             if (keyData == (Keys.Control | Keys.Shift | Keys.Tab) && tabs.TabCount > 1) { tabs.SelectedIndex = (tabs.SelectedIndex + tabs.TabCount - 1) % tabs.TabCount; return true; }
             return base.ProcessCmdKey(ref msg, keyData);
@@ -583,7 +597,7 @@ namespace RemoteControl
             catch { }
         }
 
-        void SendText(string t) { if (connected) Send(Utf8.GetBytes(t)); }
+        internal void SendText(string t) { if (connected) Send(Utf8.GetBytes(t)); }
 
         void ResizePty(int cols, int rows)
         {

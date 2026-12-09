@@ -239,7 +239,8 @@ Connect to any Linux machine you have an SSH account on — nothing is installed
 - Double-click a folder to open it; double-click a file to open a copy with its Windows program (view only — upload it again if you change it).
 - **Upload**: drag files or folders from Explorer onto the list, or click "Upload". **Download**: drag files or folders straight onto the desktop or any folder (the download starts when you release the mouse), or select items → "Download" (folders are downloaded with everything inside).
 - New folder, rename (F2), delete (Del, asks first, cannot be undone), copy path, "cd here in terminal" are in the right-click menu.
-- "**Follow**" (on by default): the file panel follows the terminal's current folder when you `cd`.
+- "**Follow**" (on by default): the file panel follows the terminal's current folder when you `cd` (bash, zsh and tcsh/csh).
+- "**Commands**" (Ctrl+Shift+H): a searchable list of common Linux shortcuts and commands; type what you want to do in plain words (Chinese, Traditional or Simplified, or English). Double-click or Enter pastes the command into the terminal without running it.
 
 **School / company VPN (FortiClient)**: if the Linux machine is only reachable from the campus or lab network, connect the VPN first. RCClient helps with FortiClient VPN:
 - If the host cannot be reached and the VPN is not connected, RCClient **opens FortiClient for you**; click "Connect" there and RCClient continues signing in automatically once the VPN is up.
