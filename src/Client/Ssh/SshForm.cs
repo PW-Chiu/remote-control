@@ -631,9 +631,16 @@ namespace RemoteControl
             }
             watchTick++;
             if (files.Follow && shellPid > 0 && watchTick % 2 == 0) PollCwd();
+            // 一開始沒找到 shell（例如登入腳本跑比較久）：每 10 秒再找一次
+            else if (files.Follow && shellPid == 0 && watchTick % 10 == 5 && !findingPid)
+            {
+                findingPid = true;
+                ThreadPool.QueueUserWorkItem(delegate { try { FindShellPid(); } finally { findingPid = false; } });
+            }
         }
 
         bool polling;
+        volatile bool findingPid;
         void PollCwd()
         {
             if (polling) return;
@@ -662,6 +669,7 @@ namespace RemoteControl
         }
 
         // 找出這個分頁的 shell 行程：同一個帳號、有終端機（pts）、最新啟動的 shell
+        // 注意：指令會交給使用者的登入 shell 執行（可能是 tcsh/csh），所以只能用 sh 和 csh 都懂的語法（反引號，不用 $(...)、2>）
         void FindShellPid()
         {
             for (int attempt = 0; attempt < 6 && !disposed && connected; attempt++)
@@ -669,7 +677,7 @@ namespace RemoteControl
                 Thread.Sleep(attempt == 0 ? 400 : 800);
                 try
                 {
-                    using (SshCommand cmd = client.CreateCommand("ps -u \"$(id -u)\" -o pid=,etimes=,tty=,comm= 2>/dev/null"))
+                    using (SshCommand cmd = client.CreateCommand("ps -u `id -u` -o pid=,etimes=,tty=,comm="))
                     {
                         cmd.CommandTimeout = TimeSpan.FromSeconds(8);
                         string outp = cmd.Execute() ?? "";
