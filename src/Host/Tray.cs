@@ -23,8 +23,8 @@ namespace RemoteControl
         {
             this.server = server;
             this.port = cfg.Port;
-            idleIcon = MakeIcon(Color.FromArgb(120, 120, 120));
-            activeIcon = MakeIcon(Color.FromArgb(30, 170, 80));
+            idleIcon = MakeIcon(Color.FromArgb(142, 150, 166));
+            activeIcon = MakeIcon(Color.FromArgb(40, 180, 100));
 
             menu.Font = new Font("Microsoft JhengHei UI", 9f);
             statusItem.Enabled = false;
@@ -132,22 +132,35 @@ namespace RemoteControl
         [DllImport("user32.dll")]
         static extern bool DestroyIcon(IntPtr h);
 
-        // 画一个小萤幕形状的图示
+        static GraphicsPath Round(float x, float y, float w, float h, float r)
+        {
+            GraphicsPath p = new GraphicsPath();
+            float d = r * 2;
+            p.AddArc(x, y, d, d, 180, 90);
+            p.AddArc(x + w - d, y, d, d, 270, 90);
+            p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+            p.AddArc(x, y + h - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        // 跟程式图示同风格：彩色圆角方块 + 白色卡片 + 提示字元（灰色＝待命，绿色＝有人连线）
         static Icon MakeIcon(Color color)
         {
             using (Bitmap b = new Bitmap(32, 32))
             {
                 using (Graphics g = Graphics.FromImage(b))
                 using (SolidBrush br = new SolidBrush(color))
-                using (SolidBrush screen = new SolidBrush(Color.FromArgb(235, 245, 255)))
+                using (SolidBrush card = new SolidBrush(Color.White))
+                using (Pen ink = new Pen(Color.FromArgb(30, 41, 66), 2.6f))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.Clear(Color.Transparent);
-                    g.FillRectangle(br, 2, 4, 28, 19);          // 萤幕外框
-                    g.FillRectangle(screen, 5, 7, 22, 13);      // 萤幕
-                    g.FillRectangle(br, 13, 23, 6, 4);          // 支架
-                    g.FillRectangle(br, 8, 27, 16, 3);          // 底座
-                    g.FillEllipse(br, 11, 9, 10, 9);            // 中间圆点
+                    using (GraphicsPath p = Round(1, 1, 30, 30, 9)) g.FillPath(br, p);
+                    using (GraphicsPath p = Round(5, 8, 22, 16, 4)) g.FillPath(card, p);
+                    ink.StartCap = ink.EndCap = LineCap.Round; ink.LineJoin = LineJoin.Round;
+                    g.DrawLines(ink, new PointF[] { new PointF(9.5f, 12.5f), new PointF(13f, 16f), new PointF(9.5f, 19.5f) });
+                    g.DrawLine(ink, 16f, 19.5f, 21f, 19.5f);
                 }
                 IntPtr h = b.GetHicon();
                 Icon tmp = Icon.FromHandle(h);

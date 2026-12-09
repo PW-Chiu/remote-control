@@ -154,13 +154,13 @@ namespace RemoteControl
                     Reply(ns, "200 OK", "application/javascript; charset=utf-8", Resource(path.Substring(1)));
                 else if (path == "/xterm.css")
                     Reply(ns, "200 OK", "text/css; charset=utf-8", Resource("xterm.css"));
-                else if (path == "/icon.png")
+                else if (path == "/icon.png" || path.StartsWith("/icon.png?"))
                     Reply(ns, "200 OK", "image/png", Resource("web-icon.png"));
                 else if (path == "/manifest.json")
                     Reply(ns, "200 OK", "application/manifest+json; charset=utf-8", Encoding.UTF8.GetBytes(
                         "{\"name\":\"" + L.T("远端电脑", "Remote PC") + "\",\"short_name\":\"" + L.T("远端电脑", "Remote PC") + "\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\"," +
                         "\"background_color\":\"#000000\",\"theme_color\":\"#000000\"," +
-                        "\"icons\":[{\"src\":\"/icon.png\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}"));
+                        "\"icons\":[{\"src\":\"/icon.png?v=2\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}"));
                 else
                     Reply(ns, "404 Not Found", "text/plain", Encoding.ASCII.GetBytes("not found"));
                 c.Close();
