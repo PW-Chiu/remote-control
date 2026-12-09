@@ -18,7 +18,7 @@ Features: GPU screen capture (DXGI), encrypted connection, copy & paste text bet
 
 | Item | Purpose | Required? | Download / install |
 |---|---|---|---|
-| **Remote Control** | Host + client | Required | [Download the latest Release (zip)](https://github.com/PW-Chiu/remote-control/releases/latest) |
+| **Remote Control** | Host + client | Required | [Download `RemoteControl-Setup.exe` from the latest Release](https://github.com/PW-Chiu/remote-control/releases/latest) |
 | .NET Framework 4.8 | Runtime | Built into Windows 10 1903 and later; only older systems need it | [Microsoft download](https://dotnet.microsoft.com/download/dotnet-framework/net48) |
 | **Tailscale** (Windows) | Reach the remote PC from anywhere without router setup | Strongly recommended (install on both PCs) | [Tailscale download](https://tailscale.com/download/windows) |
 | **Tailscale** (iPad / iPhone) | Web client on iPad | Required for iPad control | [App Store](https://apps.apple.com/app/tailscale/id1470499037) |
@@ -88,7 +88,13 @@ When the remote PC is in "black-screen standby after disconnect" and someone tou
 
 ## 1. Get the programs
 
-**Option A: download (recommended)**: download `RemoteControl-*.zip` from [Releases](https://github.com/PW-Chiu/remote-control/releases/latest). It contains a `Host` folder (remote PC) and a `Client` folder (your PC).
+**Option A: one-click installer (recommended)**: download **`RemoteControl-Setup.exe`** from [Releases](https://github.com/PW-Chiu/remote-control/releases/latest) and run it. Tick what this PC is:
+- **Controller**: you use this PC to control other PCs and Linux. Installs `RCClient` with a desktop and Start menu shortcut "Remote Control".
+- **Host**: other PCs / the iPad connect to this PC. Asks for administrator rights once, then does everything in "3. Install the host" below (password, autostart, firewall).
+
+Running a newer `RemoteControl-Setup.exe` later updates in place and keeps your password and settings. Everything goes to `%LOCALAPPDATA%\RemoteControl`.
+
+The zip (`RemoteControl-*.zip`, with `Host` and `Client` folders) is still on the Release page if you prefer it.
 
 > The programs are not code-signed, so Windows may show "Windows protected your PC": click "More info" → "Run anyway". If the zip is blocked, right-click it → Properties → tick "Unblock" before extracting.
 
@@ -101,6 +107,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 This produces:
 - `dist\Host\` — remote PC (`RCHost.exe`, `install-host.cmd`, `uninstall-host.cmd`)
 - `dist\Client\RCClient.exe` — client
+- `dist\RemoteControl-Setup.exe` — one-click installer (contains all of the above)
 
 ## 2. Install Tailscale first (on both PCs)
 
@@ -110,6 +117,9 @@ Without Tailscale: the remote PC needs a fixed public IP, and the router must fo
 
 ## 3. Install the host (remote PC)
 
+With `RemoteControl-Setup.exe`: run it on the remote PC and tick **Host**; it does steps 1–2 below for you.
+
+Or with the zip:
 1. Copy the whole `Host` folder (download) or `dist\Host` (self-built) to the remote PC.
 2. Double-click `install-host.cmd` (asks for administrator rights):
    - Set the port (default 5960) and password (at least 8 characters, 12+ recommended)

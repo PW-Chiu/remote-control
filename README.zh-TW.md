@@ -18,7 +18,7 @@
 
 | 項目 | 用途 | 必要嗎 | 下載 / 安裝 |
 |---|---|---|---|
-| **Remote Control 程式** | 被控端 + 控制端 | 必要 | [下載最新版 Release（zip）](https://github.com/PW-Chiu/remote-control/releases/latest) |
+| **Remote Control 程式** | 被控端 + 控制端 | 必要 | [到最新版 Release 下載 `RemoteControl-Setup.exe`](https://github.com/PW-Chiu/remote-control/releases/latest) |
 | .NET Framework 4.8 | 執行環境 | Windows 10 1903 以後已內建，舊系統才需要 | [微軟官方下載](https://dotnet.microsoft.com/download/dotnet-framework/net48) |
 | **Tailscale**（Windows） | 不用設定路由器就能從外面連回被控端 | 強烈建議（兩台電腦都裝） | [Tailscale 下載頁](https://tailscale.com/download/windows) |
 | **Tailscale**（iPad / iPhone） | iPad 網頁版連線 | 用 iPad 控制時必要 | [App Store](https://apps.apple.com/app/tailscale/id1470499037) |
@@ -88,7 +88,13 @@
 
 ## 一、取得程式
 
-**方法 A：直接下載（推薦）**：到 [Releases](https://github.com/PW-Chiu/remote-control/releases/latest) 下載 `RemoteControl-*.zip`，解壓後有 `Host`（被控端）和 `Client`（控制端）兩個資料夾。
+**方法 A：一鍵安裝（推薦）**：到 [Releases](https://github.com/PW-Chiu/remote-control/releases/latest) 下載 **`RemoteControl-Setup.exe`**，雙擊執行，勾選這台電腦要當什麼：
+- **控制端**：用這台電腦操作別台電腦、連 Linux。會安裝 `RCClient`，並在桌面和開始選單建立「Remote Control」捷徑。
+- **被控端**：讓別台電腦 / iPad 連進這台。會要求一次系統管理員權限，然後自動完成下面「三、安裝被控端」的所有步驟（設定密碼、登入自動啟動、防火牆）。
+
+之後下載新版的 `RemoteControl-Setup.exe` 再執行一次就是更新，會保留原本的密碼與設定。程式都裝在 `%LOCALAPPDATA%\RemoteControl`。
+
+Release 頁面也還有 zip（`RemoteControl-*.zip`，解壓後有 `Host` 和 `Client` 兩個資料夾），想手動安裝可以用它。
 
 > Windows 可能會因為程式沒有數位簽章而跳出「Windows 已保護您的電腦」，按「其他資訊」→「仍要執行」即可。下載的 zip 若被封鎖，可先對 zip 按右鍵 → 內容 → 勾選「解除封鎖」再解壓。
 
@@ -101,6 +107,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 完成後會產生：
 - `dist\Host\` — 被控端（`RCHost.exe`、`install-host.cmd`、`uninstall-host.cmd`）
 - `dist\Client\RCClient.exe` — 控制端
+- `dist\RemoteControl-Setup.exe` — 一鍵安裝程式（包含上面全部）
 
 ## 二、建議先裝 Tailscale（兩台電腦都裝）
 
@@ -110,6 +117,9 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 ## 三、安裝被控端
 
+用 `RemoteControl-Setup.exe`：在被控電腦執行並勾選「**被控端**」，下面第 1、2 步就會自動完成。
+
+或用 zip 手動安裝：
 1. 把整個 `Host` 資料夾（下載版）或 `dist\Host`（自己編譯）複製到被控電腦。
 2. 雙擊 `install-host.cmd`（會要求系統管理員權限）：
    - 設定連接埠（預設 5960）和連線密碼（至少 8 字元，建議 12 字元以上）

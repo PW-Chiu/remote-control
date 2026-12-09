@@ -27,6 +27,12 @@ Copy-Item "$root\lib\SshNet\Renci.SshNet.dll", "$root\lib\SshNet\SSH.NET-LICENSE
 Copy-Item "$root\lib\SshNet\Renci.SshNet.dll", "$root\lib\SshNet\SSH.NET-LICENSE.txt", "$root\lib\xterm\xterm.js-LICENSE.txt" $hostOut -Force
 
 Copy-Item "$root\scripts\*" $hostOut -Force
+
+# 一鍵安裝程式：把上面編好的程式與函式庫包進單一 exe
+$setupOut = Join-Path $root 'dist\RemoteControl-Setup.exe'
+& $csc @common '/r:System.dll' '/r:System.Drawing.dll' '/r:System.Windows.Forms.dll' "/out:$setupOut" "$root\src\Setup\Setup.cs" "$root\src\Common\Lang.cs" "/resource:$hostOut\RCHost.exe,RCHost.exe" "/resource:$clientOut\RCClient.exe,RCClient.exe" "/resource:$root\lib\SshNet\Renci.SshNet.dll,Renci.SshNet.dll" "/resource:$root\lib\SshNet\SSH.NET-LICENSE.txt,SSH.NET-LICENSE.txt" "/resource:$root\lib\xterm\xterm.js-LICENSE.txt,xterm.js-LICENSE.txt" "/resource:$root\assets\app.ico,app.ico" "/resource:$root\LICENSE,LICENSE.txt"
+if ($LASTEXITCODE -ne 0) { throw 'RemoteControl-Setup 编译失败' }
 Write-Host "完成：" -ForegroundColor Green
 Write-Host "  被控端（固定 IP 那台）: $hostOut"
 Write-Host "  控制端（你这台）:       $clientOut\RCClient.exe"
+Write-Host "  一鍵安裝程式:           $setupOut"
