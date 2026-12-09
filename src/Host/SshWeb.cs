@@ -53,7 +53,7 @@ namespace RemoteControl
             tcp.SendTimeout = 30000;
             try
             {
-                if (!DllOk) { SendJson(ch, Msg("fatal", "text", "被控端缺少 Renci.SshNet.dll，请更新 RCHost。")); return; }
+                if (!DllOk) { SendJson(ch, Msg("fatal", "text", "被控端缺少 Renci.SshNet.dll，請更新 RCHost。")); return; }
                 while (true)
                 {
                     byte[] data = ch.Receive();
@@ -85,7 +85,7 @@ namespace RemoteControl
                         {
                             VpnProfile vp = VpnStore.Find(Str(m, "name"));
                             if (vp == null) { List<VpnProfile> all = VpnStore.Load(); if (all.Count > 0) vp = all[0]; }
-                            string err = vp == null ? "这台电脑还没有设定 VPN（在这台电脑的 RCClient → 连 Linux → VPN 设定）" : Vpn.Connect(vp);
+                            string err = vp == null ? "這台電腦還沒有設定 VPN（在這台電腦的 RCClient → 連 Linux → VPN 設定）" : Vpn.Connect(vp);
                             try
                             {
                                 Dictionary<string, object> r = VpnMsg();
@@ -167,7 +167,7 @@ namespace RemoteControl
                 s.Name = Str(m, "name").Trim(); s.Host = Str(m, "host").Trim(); s.User = Str(m, "user").Trim();
                 s.Port = Int(m, "port", 22); if (s.Port <= 0 || s.Port > 65535) s.Port = 22;
                 s.Vpn = Str(m, "vpn"); s.VpnAutoOff = !m.ContainsKey("autoOff") || Bool(m, "autoOff");
-                if (s.Host.Length == 0 || s.User.Length == 0) return "请填写主机地址和账号";
+                if (s.Host.Length == 0 || s.User.Length == 0) return "請填寫主機地址和帳號";
                 if (Bool(m, "keepPw") && s.EncPassword.Length > 0) pw = s.Password;   // 修改設定但沒輸入新密碼：沿用記住的密碼
                 else if (Bool(m, "remember")) s.Password = pw; else s.EncPassword = "";
                 if (Bool(m, "save"))
@@ -231,7 +231,7 @@ namespace RemoteControl
             SshBridge b = Find(id);
             if (b == null || b.Sftp == null || string.IsNullOrEmpty(p) || !p.StartsWith("/"))
             {
-                Text(ns, "404 Not Found", "连线已结束，请重新整理页面。");
+                Text(ns, "404 Not Found", "連線已結束，請重新整理頁面。");
                 return true;
             }
             try
@@ -296,7 +296,7 @@ namespace RemoteControl
         static void SendFile(Stream ns, SshBridge b, string p, bool download, Dictionary<string, string> headers)
         {
             SftpFileAttributes a = b.Sftp.GetAttributes(p);
-            if (a.IsDirectory) { Text(ns, "400 Bad Request", "这是资料夹"); return; }
+            if (a.IsDirectory) { Text(ns, "400 Bad Request", "這是資料夾"); return; }
             long size = a.Size, start = 0, end = size - 1;
             string range; bool partial = false;
             if (headers.TryGetValue("range", out range) && range.StartsWith("bytes=") && size > 0)
@@ -420,7 +420,7 @@ namespace RemoteControl
                 while (left > 0)
                 {
                     int n = ns.Read(buf, 0, (int)Math.Min(buf.Length, left));
-                    if (n <= 0) throw new IOException("上传中断");
+                    if (n <= 0) throw new IOException("上傳中斷");
                     fs.Write(buf, 0, n);
                     left -= n;
                 }
@@ -532,10 +532,10 @@ namespace RemoteControl
             {
                 // 這台主機要先連 VPN：沒連就自動幫忙連；自動連不上就請網頁處理（到遠端桌面操作），程式繼續等
                 VpnProfile vp = VpnStore.Find(Site.Vpn);
-                if (Site.Vpn.Length > 0 && vp == null) Say("找不到 VPN 设定「" + Site.Vpn + "」，直接连线。", "warn");
+                if (Site.Vpn.Length > 0 && vp == null) Say("找不到 VPN 設定「" + Site.Vpn + "」，直接連線。", "warn");
                 if (vp != null && !vp.Connected)
                 {
-                    Say("这台主机需要 VPN（" + vp.Name + "），正在这台电脑上自动连线…", "warn");
+                    Say("這台主機需要 VPN（" + vp.Name + "），正在這台電腦上自動連線…", "warn");
                     string err = Vpn.Connect(vp);
                     if (err != null && !vp.Connected)
                     {
@@ -545,15 +545,15 @@ namespace RemoteControl
                         while (!Disposed && DateTime.UtcNow < end && !vp.Connected) Thread.Sleep(1000);
                     }
                     if (Disposed) return;
-                    if (!vp.Connected) throw new Exception("等了 5 分钟 VPN 还是没有连线。");
-                    Say("VPN 已连线，继续登入…", "ok");
+                    if (!vp.Connected) throw new Exception("等了 5 分鐘 VPN 還是沒有連線。");
+                    Say("VPN 已連線，繼續登入…", "ok");
                     WaitReachable(30);
                 }
                 if (vp != null && vpnHeld == null) { vpnHeld = vp; Vpn.Acquire(vp); }
                 if (!Reachable(4000))
                 {
                     if (vp != null && vp.Connected && WaitReachable(20)) { }
-                    else throw new Exception("连不到 " + Site.Host + ":" + Site.Port + "。" + (vp == null ? "若这台主机要先连学校 / 公司 VPN，请在连线设定选择 VPN。" : "请确认地址、端口是否正确。"));
+                    else throw new Exception("連不到 " + Site.Host + ":" + Site.Port + "。" + (vp == null ? "若這台主機要先連學校 / 公司 VPN，請在連線設定選擇 VPN。" : "請確認地址、埠是否正確。"));
                 }
                 if (Disposed) return;
                 Say("正在登入 " + Site.User + "@" + Site.Host + " …", "info");
@@ -577,7 +577,7 @@ namespace RemoteControl
                     Sftp = f;
                     home = f.WorkingDirectory ?? "";
                 }
-                catch (Exception ex) { Say("文件栏无法连线：" + ex.Message, "warn"); }
+                catch (Exception ex) { Say("檔案欄無法連線：" + ex.Message, "warn"); }
                 ready = true;
                 Send(SshWeb.Msg("ready", "id", Id, "home", home, "label", Site.Label));
                 watch = new System.Threading.Timer(delegate { Watch(); }, null, 1000, 1000);
@@ -589,10 +589,10 @@ namespace RemoteControl
                 string msg = ex.Message;
                 if (ex is SshAuthenticationException)
                 {
-                    msg = "登入被拒绝：账号或密码错误（" + ex.Message + "）";
-                    if (Site.Vpn.Length == 0) msg += "。若这台主机只接受学校 / 公司网路登入，请在连线设定选择要先连的 VPN。";
+                    msg = "登入被拒絕：帳號或密碼錯誤（" + ex.Message + "）";
+                    if (Site.Vpn.Length == 0) msg += "。若這台主機只接受學校 / 公司網路登入，請在連線設定選擇要先連的 VPN。";
                 }
-                else if (ex is SshConnectionException && ex.Message.IndexOf("host key", StringComparison.OrdinalIgnoreCase) >= 0) msg = "已取消：没有信任这台主机的金钥。";
+                else if (ex is SshConnectionException && ex.Message.IndexOf("host key", StringComparison.OrdinalIgnoreCase) >= 0) msg = "已取消：沒有信任這台主機的金鑰。";
                 Send(SshWeb.Msg("failed", "text", msg));
                 Close();
             }
@@ -633,7 +633,7 @@ namespace RemoteControl
             {
                 foreach (AuthenticationPrompt p in e.Prompts)
                 {
-                    if (p.Request.IndexOf("assword", StringComparison.OrdinalIgnoreCase) >= 0 || p.Request.IndexOf("密碼", StringComparison.Ordinal) >= 0 || p.Request.IndexOf("密码", StringComparison.Ordinal) >= 0)
+                    if (p.Request.IndexOf("assword", StringComparison.OrdinalIgnoreCase) >= 0 || p.Request.IndexOf("密碼", StringComparison.Ordinal) >= 0 || p.Request.IndexOf("密碼", StringComparison.Ordinal) >= 0)
                         p.Response = password;
                     else
                         p.Response = Ask("text", ((e.Instruction ?? "").Trim() + "\n" + p.Request).Trim(), !p.IsEchoed) ?? "";
@@ -660,8 +660,8 @@ namespace RemoteControl
             string known = SshStore.KnownFingerprint(Site.Host, Site.Port, e.HostKeyName);
             if (known == fp) { e.CanTrust = true; return; }
             string text = known == null
-                ? "第一次连线到这台主机，请确认它的身分：\n" + Site.Host + ":" + Site.Port + "\n" + e.HostKeyName + "\n" + fp + "\n\n确定要连线并记住这台主机吗？"
-                : "⚠ 警告：这台主机的金钥和上次不同！\n可能是主机重装过，也可能有人在冒充这台主机（窃听密码）。若不确定，请按「取消」并询问主机管理员。\n\n上次：" + known + "\n这次：" + fp + "\n\n仍要连线并更新记录吗？";
+                ? "第一次連線到這台主機，請確認它的身分：\n" + Site.Host + ":" + Site.Port + "\n" + e.HostKeyName + "\n" + fp + "\n\n確定要連線並記住這台主機嗎？"
+                : "⚠ 警告：這台主機的金鑰和上次不同！\n可能是主機重裝過，也可能有人在冒充這台主機（竊聽密碼）。若不確定，請按「取消」並詢問主機管理員。\n\n上次：" + known + "\n這次：" + fp + "\n\n仍要連線並更新記錄嗎？";
             bool ok = Ask(known == null ? "hostkey" : "hostkey-changed", text, false) == "yes";
             if (ok) SshStore.Remember(Site.Host, Site.Port, e.HostKeyName, fp);
             e.CanTrust = ok;
@@ -722,7 +722,7 @@ namespace RemoteControl
             Dictionary<string, object> r = SshWeb.Msg(t, "p", p, "req", SshWeb.Int(m, "req", 0));
             try
             {
-                if (f == null) throw new Exception("文件栏没有连线");
+                if (f == null) throw new Exception("檔案欄沒有連線");
                 if (t == "ls")
                 {
                     if (p.Length == 0) p = home.Length > 0 ? home : "/";
@@ -750,7 +750,7 @@ namespace RemoteControl
                 }
             }
             catch (SftpPathNotFoundException) { if (t == "stat") r["exists"] = false; else r["err"] = "找不到：" + p; }
-            catch (SftpPermissionDeniedException) { r["err"] = "没有权限：" + p; }
+            catch (SftpPermissionDeniedException) { r["err"] = "沒有權限：" + p; }
             catch (Exception ex) { r["err"] = ex.Message; }
             Send(r);
         }
@@ -775,7 +775,7 @@ namespace RemoteControl
             SshClient c = ssh;
             if (c == null || !c.IsConnected || !ChannelOpen())
             {
-                Send(SshWeb.Msg("closed", "text", "连线已结束"));
+                Send(SshWeb.Msg("closed", "text", "連線已結束"));
                 Close();
             }
         }

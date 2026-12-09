@@ -1,6 +1,6 @@
-﻿// 隐私模式：在被控端萤幕盖一层全黑视窗。
-// 这个视窗用 WDA_EXCLUDEFROMCAPTURE 排除在截图之外，所以控制端仍看得到桌面；
-// 并设为滑鼠穿透，远端点击会落到底下的程式。
+﻿// 隱私模式：在被控端螢幕蓋一層全黑視窗。
+// 這個視窗用 WDA_EXCLUDEFROMCAPTURE 排除在截圖之外，所以控制端仍看得到桌面；
+// 並設為滑鼠穿透，遠端點選會落到底下的程式。
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -48,7 +48,7 @@ namespace RemoteControl
             else Log.Write("黑屏待命失敗: " + err);
         }
 
-        /// <summary>显示遮罩。失败时回传 false 与原因。</summary>
+        /// <summary>顯示遮罩。失敗時回傳 false 與原因。</summary>
         public static bool Show(Color color, out string error)
         {
             lock (l)
@@ -61,11 +61,11 @@ namespace RemoteControl
                 Thread t = new Thread(delegate ()
                 {
                     OverlayForm f = new OverlayForm(color);
-                    IntPtr h = f.Handle; // 建立视窗 handle
+                    IntPtr h = f.Handle; // 建立視窗 handle
                     // WDA_EXCLUDEFROMCAPTURE = 0x11（Windows 10 2004 以上）
                     if (!Native.SetWindowDisplayAffinity(h, 0x11))
                     {
-                        err = L.T("对方 Windows 版本太旧（需要 Windows 10 2004 以上），无法使用隐私模式", "The remote Windows version is too old for privacy mode (needs Windows 10 2004 or later)");
+                        err = L.T("對方 Windows 版本太舊（需要 Windows 10 2004 以上），無法使用隱私模式", "The remote Windows version is too old for privacy mode (needs Windows 10 2004 or later)");
                         f.Dispose();
                         ready.Set();
                         return;
@@ -78,10 +78,10 @@ namespace RemoteControl
                 t.SetApartmentState(ApartmentState.STA);
                 t.IsBackground = true;
                 t.Start();
-                if (!ready.WaitOne(5000)) err = L.T("遮罩视窗启动逾时", "Privacy overlay timed out");
+                if (!ready.WaitOne(5000)) err = L.T("遮罩視窗啟動逾時", "Privacy overlay timed out");
                 if (err != null || created == null)
                 {
-                    error = err ?? L.T("无法建立遮罩", "Cannot create privacy overlay");
+                    error = err ?? L.T("無法建立遮罩", "Cannot create privacy overlay");
                     return false;
                 }
                 form = created; thread = t;
@@ -128,7 +128,7 @@ namespace RemoteControl
             {
                 Rectangle vs = SystemInformation.VirtualScreen;
                 if (Bounds != vs) Bounds = vs;
-                // 定期把自己拉回最上层
+                // 定期把自己拉回最上層
                 Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
                 Gamma.Reapply();
             };
@@ -144,7 +144,7 @@ namespace RemoteControl
             get
             {
                 CreateParams cp = base.CreateParams;
-                // LAYERED | TRANSPARENT(滑鼠穿透) | TOOLWINDOW(不出现在 Alt+Tab) | NOACTIVATE | TOPMOST
+                // LAYERED | TRANSPARENT(滑鼠穿透) | TOOLWINDOW(不出現在 Alt+Tab) | NOACTIVATE | TOPMOST
                 cp.ExStyle |= 0x80000 | 0x20 | 0x80 | 0x8000000 | 0x8;
                 return cp;
             }
@@ -182,7 +182,7 @@ namespace RemoteControl
         static readonly System.Collections.Generic.Dictionary<IntPtr, IntPtr> originalCursors =
             new System.Collections.Generic.Dictionary<IntPtr, IntPtr>();
 
-        /// <summary>把滑鼠游标换成透明的（游标会画在所有视窗之上，不隐藏的话黑幕上会看到游标在动）。</summary>
+        /// <summary>把滑鼠游標換成透明的（游標會畫在所有視窗之上，不隱藏的話黑幕上會看到游標在動）。</summary>
         public static void HideCursors()
         {
             lock (cursorLock)
@@ -230,7 +230,7 @@ namespace RemoteControl
             lock (cursorLock)
             {
                 if (!cursorsHidden) return;
-                SystemParametersInfo(0x57, 0, IntPtr.Zero, 0); // SPI_SETCURSORS：还原使用者的游标设定
+                SystemParametersInfo(0x57, 0, IntPtr.Zero, 0); // SPI_SETCURSORS：還原使用者的游標設定
                 cursorsHidden = false;
             }
         }

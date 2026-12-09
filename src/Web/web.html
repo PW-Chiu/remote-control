@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="远端电脑">
-<title>远端电脑</title>
+<meta name="apple-mobile-web-app-title" content="遠端電腦">
+<title>遠端電腦</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/icon.png?v=3">
 <link rel="icon" href="/icon.png?v=3">
@@ -19,7 +19,7 @@
     -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; overscroll-behavior:none; }
   button, select, input { font:inherit; color:inherit; }
 
-  /* 登入画面 */
+  /* 登入畫面 */
   #login { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:16px; }
   .card { width:100%; max-width:380px; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:24px; }
   .card h1 { margin:0 0 4px; font-size:22px; }
@@ -33,14 +33,14 @@
   #loginMsg { min-height:22px; margin-top:12px; color:#ffb4b4; font-size:14px; }
   .hint { color:var(--muted); font-size:12px; margin-top:14px; }
 
-  /* 远端画面 */
+  /* 遠端畫面 */
   #stage { position:fixed; inset:0; display:none; touch-action:none; overflow:hidden; background:#000; }
   #screen { position:absolute; left:0; top:0; transform-origin:0 0; }
   #rcur { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none; display:none; }
   #stage { cursor:none; }
   #wait { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); }
 
-  /* 浮动按钮与选单 */
+  /* 浮動按鈕與選單 */
   #fab { position:fixed; top:calc(env(safe-area-inset-top) + 10px); right:calc(env(safe-area-inset-right) + 10px);
     width:44px; height:44px; border-radius:22px; border:1px solid rgba(255,255,255,.25); background:rgba(20,22,26,.55);
     display:none; align-items:center; justify-content:center; font-size:20px; z-index:10; touch-action:none; }
@@ -48,7 +48,7 @@
     width:44px; height:44px; border-radius:22px; border:1px solid rgba(255,255,255,.25); background:rgba(20,22,26,.55);
     display:none; align-items:center; justify-content:center; font-size:20px; z-index:10; touch-action:none; }
   #kbBtn.on { background:var(--accent); border-color:var(--accent); }
-  /* 隐藏的输入框：叫出 iPad 键盘、接收输入法文字 */
+  /* 隱藏的輸入框：叫出 iPad 鍵盤、接收輸入法文字 */
   #kb { position:fixed; left:0; top:0; width:2px; height:2px; opacity:0; border:0; padding:0; font-size:16px;
     color:transparent; background:transparent; caret-color:transparent; resize:none; z-index:-1; }
   #keys { position:fixed; left:0; right:0; top:0; display:none; gap:6px; padding:6px 8px; overflow-x:auto;
@@ -83,27 +83,27 @@
 
 <div id="login">
   <div class="card">
-    <h1 data-en="Remote PC">远端电脑</h1>
+    <h1 data-en="Remote PC">遠端電腦</h1>
     <div class="sub" id="hostLabel"></div>
-    <input type="password" id="pw" placeholder="连线密码" data-en-ph="Password" autocomplete="current-password">
-    <label class="check"><input type="checkbox" id="remember"> <span data-en="Remember password (on this iPad only)">记住密码（只存在这台 iPad）</span></label>
-    <label class="check"><input type="checkbox" id="privacy"> <span data-en="Privacy mode (remote screen black)">隐私模式（远端萤幕全黑）</span></label>
-    <label class="check"><input type="checkbox" id="offOnExit"> <span data-en="Black screen standby after disconnect">断开后黑屏待命</span></label>
-    <button class="primary" id="go" data-en="Connect">连线</button>
+    <input type="password" id="pw" placeholder="連線密碼" data-en-ph="Password" autocomplete="current-password">
+    <label class="check"><input type="checkbox" id="remember"> <span data-en="Remember password (on this iPad only)">記住密碼（只存在這台 iPad）</span></label>
+    <label class="check"><input type="checkbox" id="privacy"> <span data-en="Privacy mode (remote screen black)">隱私模式（遠端螢幕全黑）</span></label>
+    <label class="check"><input type="checkbox" id="offOnExit"> <span data-en="Black screen standby after disconnect">斷開後黑屏待命</span></label>
+    <button class="primary" id="go" data-en="Connect">連線</button>
     <div id="loginMsg"></div>
     <button id="langBtn" style="margin-top:12px;background:none;border:none;color:var(--accent);font-size:15px">English</button>
-    <button onclick="location.href='/linux'" style="display:block;margin-top:4px;background:none;border:none;color:var(--accent);font-size:15px;padding:0" data-en="Linux (SSH): terminal + files →">连 Linux（SSH）：终端机 + 文件 →</button>
-    <div class="hint" data-en="Tip: in Safari tap Share → Add to Home Screen, then open it from the Home Screen for full screen, like an app.">提示：在 Safari 按「分享 → 加入主画面」，之后从主画面打开就是全屏，像 App 一样。</div>
+    <button onclick="location.href='/linux'" style="display:block;margin-top:4px;background:none;border:none;color:var(--accent);font-size:15px;padding:0" data-en="Linux (SSH): terminal + files →">連 Linux（SSH）：終端機 + 檔案 →</button>
+    <div class="hint" data-en="Tip: in Safari tap Share → Add to Home Screen, then open it from the Home Screen for full screen, like an app.">提示：在 Safari 按「分享 → 加入主畫面」，之後從主畫面開啟就是全螢幕，像 App 一樣。</div>
   </div>
 </div>
 
 <div id="stage">
   <canvas id="screen"></canvas>
   <canvas id="rcur"></canvas>
-  <div id="wait" data-en="Waiting for screen...">等待画面…</div>
+  <div id="wait" data-en="Waiting for screen...">等待畫面…</div>
 </div>
-<button id="fab" aria-label="选单">☰</button>
-<button id="kbBtn" aria-label="键盘">⌨</button>
+<button id="fab" aria-label="選單">☰</button>
+<button id="kbBtn" aria-label="鍵盤">⌨</button>
 <textarea id="kb" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
 <div id="keys">
   <button data-vk="27">Esc</button><button data-vk="9">Tab</button>
@@ -114,16 +114,16 @@
   <button id="kbHide" data-en="Hide">收起</button>
 </div>
 <div id="menu">
-  <div class="row"><span data-en="Touch mode">触控方式</span>
-    <div class="seg" id="modeSeg"><button data-m="pad" data-en="Trackpad">触控板</button><button data-m="direct" data-en="Direct">直接点</button></div></div>
-  <div class="row"><span data-en="Quality">画质</span>
-    <select id="quality"><option value="35" data-en="Smooth">流畅</option><option value="55" data-en="Normal">一般</option><option value="75" data-en="Sharp">清晰</option><option value="90" data-en="Sharpest">最清晰</option></select></div>
-  <div class="row"><span data-en="Privacy mode">隐私模式</span><input type="checkbox" id="privacy2" style="width:22px;height:22px;accent-color:var(--accent)"></div>
+  <div class="row"><span data-en="Touch mode">觸控方式</span>
+    <div class="seg" id="modeSeg"><button data-m="pad" data-en="Trackpad">觸控板</button><button data-m="direct" data-en="Direct">直接點</button></div></div>
+  <div class="row"><span data-en="Quality">畫質</span>
+    <select id="quality"><option value="35" data-en="Smooth">流暢</option><option value="55" data-en="Normal">一般</option><option value="75" data-en="Sharp">清晰</option><option value="90" data-en="Sharpest">最清晰</option></select></div>
+  <div class="row"><span data-en="Privacy mode">隱私模式</span><input type="checkbox" id="privacy2" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="btns">
-    <button id="fit" data-en="Reset zoom">还原缩放</button>
-    <button id="fs" data-en="Full screen">全屏</button>
-    <button onclick="location.href='/linux'" style="grid-column:span 2" data-en="Linux (SSH)">连 Linux（SSH）</button>
-    <button id="disc" class="danger" style="grid-column:span 2" data-en="Disconnect">断开</button>
+    <button id="fit" data-en="Reset zoom">還原縮放</button>
+    <button id="fs" data-en="Full screen">全螢幕</button>
+    <button onclick="location.href='/linux'" style="grid-column:span 2" data-en="Linux (SSH)">連 Linux（SSH）</button>
+    <button id="disc" class="danger" style="grid-column:span 2" data-en="Disconnect">斷開</button>
   </div>
   <button id="langBtn2" style="width:100%;margin-top:10px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#232831">English</button>
   <div id="help"></div>
@@ -131,16 +131,16 @@
 <div id="toast"></div>
 <div id="guide">
   <div class="card">
-    <h1 data-en="Real full screen">真正的全屏</h1>
-    <div class="sub" data-en="Safari's full screen exits when you swipe down, and web pages cannot prevent it. Use Add to Home Screen instead: opened from the Home Screen there is no address bar and swiping down does not exit:">Safari 的全屏在往下滑时会被系统自动退出，网页无法阻止。请改用「加入主画面」，从主画面打开就没有网址列，往下滑也不会退出：</div>
+    <h1 data-en="Real full screen">真正的全螢幕</h1>
+    <div class="sub" data-en="Safari's full screen exits when you swipe down, and web pages cannot prevent it. Use Add to Home Screen instead: opened from the Home Screen there is no address bar and swiping down does not exit:">Safari 的全螢幕在往下滑時會被系統自動退出，網頁無法阻止。請改用「加入主畫面」，從主畫面開啟就沒有網址列，往下滑也不會退出：</div>
     <ol>
-      <li data-en="Tap the &lt;b&gt;Share&lt;/b&gt; button (square with up arrow) next to Safari's address bar">点 Safari 网址列右边的 <b>分享</b> 按钮（方框加向上箭头）</li>
-      <li data-en="Choose &lt;b&gt;Add to Home Screen&lt;/b&gt; → &lt;b&gt;Add&lt;/b&gt;">选 <b>加入主画面</b> → <b>加入</b></li>
-      <li data-en="Then open the &lt;b&gt;Remote PC&lt;/b&gt; icon from the Home Screen (enter the password again the first time)">之后从主画面的 <b>远端电脑</b> 图示打开（第一次要重新输入密码）</li>
+      <li data-en="Tap the &lt;b&gt;Share&lt;/b&gt; button (square with up arrow) next to Safari's address bar">點 Safari 網址列右邊的 <b>分享</b> 按鈕（方框加向上箭頭）</li>
+      <li data-en="Choose &lt;b&gt;Add to Home Screen&lt;/b&gt; → &lt;b&gt;Add&lt;/b&gt;">選 <b>加入主畫面</b> → <b>加入</b></li>
+      <li data-en="Then open the &lt;b&gt;Remote PC&lt;/b&gt; icon from the Home Screen (enter the password again the first time)">之後從主畫面的 <b>遠端電腦</b> 圖示開啟（第一次要重新輸入密碼）</li>
     </ol>
-    <div class="sub" data-en="Note: swiping in from the very top or bottom edge is still an iPad system gesture (Control Center, Home), so stay a little away from the edges.">小提醒：从萤幕最上缘或最下缘往内滑仍是 iPad 的系统手势（控制中心、回主画面），操作时离边缘远一点即可。</div>
+    <div class="sub" data-en="Note: swiping in from the very top or bottom edge is still an iPad system gesture (Control Center, Home), so stay a little away from the edges.">小提醒：從螢幕最上緣或最下緣往內滑仍是 iPad 的系統手勢（控制中心、回主畫面），操作時離邊緣遠一點即可。</div>
     <button class="primary" id="guideOk" data-en="Got it">知道了</button>
-    <button id="guideFs" style="width:100%;margin-top:10px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#232831" data-en="Use Safari full screen anyway">仍使用 Safari 全屏</button>
+    <button id="guideFs" style="width:100%;margin-top:10px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#232831" data-en="Use Safari full screen anyway">仍使用 Safari 全螢幕</button>
   </div>
 </div>
 
@@ -167,9 +167,9 @@ function applyLang() {
     p[j].placeholder = lang === 'en' ? p[j].getAttribute('data-en-ph') : p[j].getAttribute('data-zh-ph');
   }
   $('langBtn').textContent = $('langBtn2').textContent = lang === 'en' ? '中文' : 'English';
-  document.title = T('远端电脑', 'Remote PC');
+  document.title = T('遠端電腦', 'Remote PC');
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh';
-  $('fab').setAttribute('aria-label', T('选单', 'Menu')); $('kbBtn').setAttribute('aria-label', T('键盘', 'Keyboard'));
+  $('fab').setAttribute('aria-label', T('選單', 'Menu')); $('kbBtn').setAttribute('aria-label', T('鍵盤', 'Keyboard'));
   if (window.HELP_EN && prefs) setMode(prefs.mode);
 }
 function toggleLang() { lang = lang === 'en' ? 'zh' : 'en'; store.set('lang', lang); applyLang(); }
@@ -180,7 +180,7 @@ var prefs = {
 
 var ws = null, W = 0, H = 0, ctx = null, chain = Promise.resolve(), wantClose = false;
 var view = { scale: 1, ox: 0, oy: 0, fit: 1, zoomed: false };
-var cur = { x: 0, y: 0 };          // 远端游标位置（触控板模式自己记）
+var cur = { x: 0, y: 0 };          // 遠端游標位置（觸控板模式自己記）
 var canvas = $('screen'), stage = $('stage');
 
 // ---------- 登入 ----------
@@ -197,11 +197,11 @@ $('go').addEventListener('click', connect);
 
 function connect() {
   var pw = $('pw').value;
-  if (!pw) { $('loginMsg').textContent = T('请输入密码', 'Please enter the password'); return; }
+  if (!pw) { $('loginMsg').textContent = T('請輸入密碼', 'Please enter the password'); return; }
   prefs.privacy = $('privacy').checked; prefs.offOnExit = $('offOnExit').checked;
   store.set('privacy', prefs.privacy); store.set('offOnExit', prefs.offOnExit);
   if ($('remember').checked) store.set('pw', pw); else store.set('pw', null);
-  $('go').disabled = true; $('loginMsg').textContent = T('连线中…', 'Connecting...');
+  $('go').disabled = true; $('loginMsg').textContent = T('連線中…', 'Connecting...');
   var authed = false;
   wantClose = false;
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
@@ -210,8 +210,8 @@ function connect() {
   ws.onmessage = function (e) {
     if (typeof e.data === 'string') {
       if (e.data === 'ok') { authed = true; startSession(); }
-      else if (e.data === 'bad') fail(T('密码错误', 'Wrong password'));
-      else if (e.data === 'banned') fail(T('输错太多次，这个 IP 被暂时封锁 10 分钟', 'Too many wrong attempts. This IP is blocked for 10 minutes'));
+      else if (e.data === 'bad') fail(T('密碼錯誤', 'Wrong password'));
+      else if (e.data === 'banned') fail(T('輸錯太多次，這個 IP 被暫時封鎖 10 分鐘', 'Too many wrong attempts. This IP is blocked for 10 minutes'));
       return;
     }
     var buf = e.data;
@@ -219,8 +219,8 @@ function connect() {
   };
   ws.onclose = function () {
     var was = authed; ws = null;
-    if (was) endSession(wantClose ? '' : T('连线已中断', 'Connection lost'));
-    else if ($('go').disabled) fail(T('连不上主机', 'Cannot reach the host'));
+    if (was) endSession(wantClose ? '' : T('連線已中斷', 'Connection lost'));
+    else if ($('go').disabled) fail(T('連不上主機', 'Cannot reach the host'));
   };
 }
 
@@ -245,7 +245,7 @@ function endSession(msg) {
   chain = Promise.resolve();
 }
 
-// ---------- 讯息格式（与 RCClient 相同，little-endian） ----------
+// ---------- 訊息格式（與 RCClient 相同，little-endian） ----------
 function send(type, build) {
   if (!ws || ws.readyState !== 1) return;
   var b = new ArrayBuffer(32), dv = new DataView(b), p = 0;
@@ -293,7 +293,7 @@ function handle(buf) {
   if (type === 1) {                     // ScreenInfo
     var oldW = W, oldH = H, keep = null;
     W = r.i32(); H = r.i32();
-    if (oldW && oldH && ctx) {            // 连线中换解析度（网路慢时改送一半）：先留住旧画面，避免闪黑
+    if (oldW && oldH && ctx) {            // 連線中換解析度（網路慢時改送一半）：先留住舊畫面，避免閃黑
       keep = document.createElement('canvas'); keep.width = oldW; keep.height = oldH;
       keep.getContext('2d').drawImage(canvas, 0, 0);
     }
@@ -304,7 +304,7 @@ function handle(buf) {
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(keep, 0, 0, W, H);
       keep.width = keep.height = 0;
-      cur.x = cur.x * W / oldW; cur.y = cur.y * H / oldH;   // 游标位置、放大倍率等比例换算，画面看起来不动
+      cur.x = cur.x * W / oldW; cur.y = cur.y * H / oldH;   // 游標位置、放大倍率等比例換算，畫面看起來不動
       hostCur.x = hostCur.x * W / oldW; hostCur.y = hostCur.y * H / oldH;
       var k = oldW / W;
       view.scale *= k;
@@ -330,7 +330,7 @@ function handle(buf) {
       send(P.Ack);
     }, function () { send(P.Ack); });
   }
-  if (type === 7) {                     // CursorShape：游标图（PNG）
+  if (type === 7) {                     // CursorShape：游標圖（PNG）
     var hx = r.i32(), hy = r.i32(), cw7 = r.i32(), ch7 = r.i32(), png = r.bytes(r.i32());
     return decode(png.slice ? png.slice() : png, 'image/png').then(function (img) {
       rcur.width = cw7; rcur.height = ch7;
@@ -344,7 +344,7 @@ function handle(buf) {
     placeCursor();
     return;
   }
-  if (type === 6) {                     // CaretPos：远端正在输入的位置
+  if (type === 6) {                     // CaretPos：遠端正在輸入的位置
     var cx = r.i32(), cy = r.i32(), cw = r.i32(), chh = r.i32();
     caret = cw > 0 ? { x: cx, y: cy, w: cw, h: chh } : null;
     if (keys.style.display === 'flex') revealFocus(false);
@@ -357,7 +357,7 @@ function handle(buf) {
   }
 }
 
-// ---------- 画面缩放与位置 ----------
+// ---------- 畫面縮放與位置 ----------
 function layout() {
   if (!W) return;
   var vw = innerWidth, vh = innerHeight;
@@ -365,7 +365,7 @@ function layout() {
   if (!view.zoomed) view.scale = view.fit;
   clampView(); apply();
 }
-// 可见区域：键盘打开时只算键盘（和按键列）上方
+// 可見區域：鍵盤開啟時只算鍵盤（和按鍵列）上方
 function region() {
   var vv = window.visualViewport;
   if (typeof keys !== 'undefined' && keys.style.display === 'flex' && vv) {
@@ -379,7 +379,7 @@ function clampView() {
   view.ox = cw <= vw ? (vw - cw) / 2 : Math.min(0, Math.max(vw - cw, view.ox));
   view.oy = ch <= vh ? rg.t + (vh - ch) / 2 : Math.min(rg.t, Math.max(rg.b - ch, view.oy));
 }
-// 把远端正在输入的位置（插入点；不知道时用游标位置）移到键盘上方
+// 把遠端正在輸入的位置（插入點；不知道時用游標位置）移到鍵盤上方
 var caret = null;
 function revealFocus(force) {
   if (!W) return;
@@ -396,13 +396,13 @@ function apply() {
   placeCursor();
 }
 
-// ---------- 远端游标：自己画，手指一动马上跟着动，不用等画面 ----------
+// ---------- 遠端游標：自己畫，手指一動馬上跟著動，不用等畫面 ----------
 var rcur = $('rcur'), curHot = { x: 0, y: 0 }, hostCur = { x: 0, y: 0, vis: true, known: false }, lastLocal = 0;
 function placeCursor() {
   if (!W || !rcur.width || !hostCur.vis) { rcur.style.display = 'none'; return; }
   var local = Date.now() - lastLocal < 600;
-  if (!local && hostCur.known) { cur.x = hostCur.x; cur.y = hostCur.y; }   // 远端自己移动了游标：同步过来
-  var s = view.scale, cs = Math.max(s, 0.6);              // 缩很小时游标至少保持看得清楚
+  if (!local && hostCur.known) { cur.x = hostCur.x; cur.y = hostCur.y; }   // 遠端自己移動了游標：同步過來
+  var s = view.scale, cs = Math.max(s, 0.6);              // 縮很小時游標至少保持看得清楚
   rcur.style.display = 'block';
   rcur.style.transform = 'translate(' + (view.ox + cur.x * s - curHot.x * cs) + 'px,' +
     (view.oy + cur.y * s - curHot.y * cs) + 'px) scale(' + cs + ')';
@@ -442,7 +442,7 @@ function flushMove() {
   var x = Math.round(cur.x), y = Math.round(cur.y);
   send(P.Move, function (w) { w.i32(x); w.i32(y); });
 }
-// b: 0 左键 1 右键 2 中键
+// b: 0 左鍵 1 右鍵 2 中鍵
 function button(b, down) {
   movePending = false;
   lastLocal = Date.now();
@@ -457,8 +457,8 @@ function wheel(dv, dh) {
   if (Math.abs(wheelAcc.h) >= 20) { var h = Math.round(wheelAcc.h); wheelAcc.h -= h; send(P.Wheel, function (w) { w.i32(h); w.bool(true); }); }
 }
 
-// ---------- 触控 ----------
-var g = null;                 // 目前手势
+// ---------- 觸控 ----------
+var g = null;                 // 目前手勢
 var tapTimer = null, lastTap = null;
 var TAP_MS = 280, MOVE_TOL = 10;
 
@@ -476,13 +476,13 @@ stage.addEventListener('touchstart', function (e) {
     var t = ts[0];
     g = { type: 'one', x0: t.clientX, y0: t.clientY, lx: t.clientX, ly: t.clientY, t0: now, lt: now, moved: false, dragging: false };
     if (prefs.mode === 'pad') {
-      if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; g.tapDrag = true; }   // 点一下后马上再按住：拖曳
+      if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; g.tapDrag = true; }   // 點一下後馬上再按住：拖曳
     } else {
       var p = toRemote(t.clientX, t.clientY);
-      // 连点两下时第二下对齐第一下的位置，Windows 才会当成双击
+      // 連點兩下時第二下對齊第一下的位置，Windows 才會當成雙擊
       if (lastTap && now - lastTap.t < 450 && Math.hypot(t.clientX - lastTap.sx, t.clientY - lastTap.sy) < 24) p = { x: lastTap.x, y: lastTap.y };
       cur.x = p.x; cur.y = p.y; g.rx = p.x; g.ry = p.y; queueMove();
-      g.long = setTimeout(function () {       // 长按 = 右键
+      g.long = setTimeout(function () {       // 長按 = 右鍵
         if (g && g.type === 'one' && !g.moved) { g.done = true; flushMove(); click(1); vibrate(); }
       }, 550);
     }
@@ -535,7 +535,7 @@ stage.addEventListener('touchmove', function (e) {
       view.ox += c.x - g.lc.x; view.oy += c.y - g.lc.y;
       clampView(); apply();
     } else if (g.mode === 'scroll') {
-      // 自然卷动：手指往上推 = 内容往上 = 往下卷
+      // 自然捲動：手指往上推 = 內容往上 = 往下卷
       wheel((c.y - g.lc.y) * 3, -(c.x - g.lc.x) * 3);
     }
     g.lc = c;
@@ -551,7 +551,7 @@ function touchEnd(e) {
     var quick = !g.moved && now - g.t0 < 400;
     if (g.dragging) { flushMove(); button(0, false); }
     else if (prefs.mode === 'pad') {
-      if (quick && g.tapDrag) { click(0); click(0); }            // 点两下 = 双击
+      if (quick && g.tapDrag) { click(0); click(0); }            // 點兩下 = 雙擊
       else if (quick) tapTimer = setTimeout(function () { tapTimer = null; click(0); }, TAP_MS);
     } else if (!g.done && !g.moved) {
       flushMove(); click(0);
@@ -561,7 +561,7 @@ function touchEnd(e) {
   } else if (g.type === 'two') {
     if (e.touches.length < 2 && !g.mode && now - g.t0 < 400) {
       if (prefs.mode === 'direct') { var p = toRemote(g.c0.x, g.c0.y); cur.x = p.x; cur.y = p.y; }
-      flushMove(); click(1);                                     // 两指点一下 = 右键
+      flushMove(); click(1);                                     // 兩指點一下 = 右鍵
       g.mode = 'done';
     }
     if (e.touches.length === 0) g = null; else g.mode = g.mode || 'done';
@@ -574,7 +574,7 @@ document.addEventListener('gesturechange', function (e) { e.preventDefault(); })
 
 function vibrate() { try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {} }
 
-// ---------- 实体滑鼠 / 触控板（iPad 接蓝牙滑鼠、巧控键盘） ----------
+// ---------- 實體滑鼠 / 觸控板（iPad 接藍芽滑鼠、巧控鍵盤） ----------
 var mouseMap = { 0: 0, 1: 2, 2: 1 };
 function mousePos(e) { var p = toRemote(e.clientX, e.clientY); cur.x = p.x; cur.y = p.y; }
 stage.addEventListener('pointermove', function (e) {
@@ -599,20 +599,20 @@ stage.addEventListener('wheel', function (e) {
   wheel(-e.deltaY * m, e.deltaX * m);
 }, { passive: false });
 
-// ---------- 选单 ----------
+// ---------- 選單 ----------
 var HELP_EN = {
   pad: 'One finger: move pointer<br>Tap: left click　Double tap: double click<br>Tap then hold and drag: drag<br>Two-finger tap: right click　Two-finger swipe: scroll<br>Pinch: zoom (when zoomed, pinch-hold to pan)',
   direct: 'Tap where you want to click; one-finger drag = left-button drag<br>Long press: right click　Two-finger tap: right click<br>Two-finger swipe: scroll<br>Pinch: zoom (when zoomed, pinch-hold to pan)'
 };
 var HELP = {
-  pad: '单指滑动：移动游标<br>点一下：左键　点两下：双击<br>点一下后马上按住拖：拖曳<br>两指点一下：右键　两指滑动：卷动<br>两指捏合：放大缩小（放大后两指捏住可移动画面）',
-  direct: '点哪里就点哪里，单指拖曳 = 按住左键拖<br>长按：右键　两指点一下：右键<br>两指滑动：卷动<br>两指捏合：放大缩小（放大后两指捏住可移动画面）'
+  pad: '單指滑動：移動游標<br>點一下：左鍵　點兩下：雙擊<br>點一下後馬上按住拖：拖曳<br>兩指點一下：右鍵　兩指滑動：捲動<br>兩指捏合：放大縮小（放大後兩指捏住可移動畫面）',
+  direct: '點哪裡就點哪裡，單指拖曳 = 按住左鍵拖<br>長按：右鍵　兩指點一下：右鍵<br>兩指滑動：捲動<br>兩指捏合：放大縮小（放大後兩指捏住可移動畫面）'
 };
 function setMode(m) {
   prefs.mode = m; store.set('mode', m);
   var bs = $('modeSeg').querySelectorAll('button');
   for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute('data-m') === m ? 'on' : '';
-  $('help').innerHTML = lang === 'en' ? HELP_EN[m] + '<br>A mouse or trackpad also works directly.<br>⌨ Keyboard: any input method works; tap Ctrl/Alt/Shift/Win in the bar to latch it, then press the next key for a shortcut (tap Win again = Start menu). On a hardware keyboard ⌘ acts as Ctrl.' : HELP[m] + '<br>接滑鼠或巧控板也可以直接用。<br>⌨ 键盘：可用中文输入法；下方列的 Ctrl/Alt/Shift/Win 按一下亮起，再按下一个键就是组合键（Win 亮起时再按一次 = 开始功能表）。实体键盘的 ⌘ 当 Ctrl 用。';
+  $('help').innerHTML = lang === 'en' ? HELP_EN[m] + '<br>A mouse or trackpad also works directly.<br>⌨ Keyboard: any input method works; tap Ctrl/Alt/Shift/Win in the bar to latch it, then press the next key for a shortcut (tap Win again = Start menu). On a hardware keyboard ⌘ acts as Ctrl.' : HELP[m] + '<br>接滑鼠或巧控板也可以直接用。<br>⌨ 鍵盤：可用中文輸入法；下方列的 Ctrl/Alt/Shift/Win 按一下亮起，再按下一個鍵就是組合鍵（Win 亮起時再按一次 = 開始功能表）。實體鍵盤的 ⌘ 當 Ctrl 用。';
 }
 $('modeSeg').addEventListener('click', function (e) { var m = e.target.getAttribute('data-m'); if (m) setMode(m); });
 $('fab').addEventListener('click', function () {
@@ -628,7 +628,7 @@ $('privacy2').addEventListener('change', function () {
 $('fit').addEventListener('click', function () { view.zoomed = false; layout(); $('menu').style.display = 'none'; });
 var root = document.documentElement;
 var fsReq = root.requestFullscreen || root.webkitRequestFullscreen;
-// 从主画面打开（standalone）时本来就是全屏，而且往下滑不会退出
+// 從主畫面開啟（standalone）時本來就是全螢幕，而且往下滑不會退出
 var standalone = navigator.standalone === true ||
   (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
 var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
@@ -650,7 +650,7 @@ $('guideFs').addEventListener('click', function () { $('guide').style.display = 
 if (!fsReq) $('guideFs').style.display = 'none';
 $('disc').addEventListener('click', function () { wantClose = true; if (ws) ws.close(); });
 
-// ---------- 键盘 ----------
+// ---------- 鍵盤 ----------
 var P_KEY = 24, P_TEXT = 30;
 var kb = $('kb'), keys = $('keys'), SENT = ' ';
 var mods = { ctrl: false, alt: false, shift: false, win: false };
@@ -665,7 +665,7 @@ function sendText(s) {
   out[0] = P_TEXT; out.set(len, 1); out.set(u, 1 + len.length);
   ws.send(out.buffer);
 }
-// 按一个键（含修饰键）：m 是 {ctrl,alt,shift,win}
+// 按一個鍵（含修飾鍵）：m 是 {ctrl,alt,shift,win}
 function combo(vk, ext, m) {
   var order = ['ctrl', 'alt', 'shift', 'win'], i;
   for (i = 0; i < order.length; i++) if (m[order[i]]) key(MODVK[order[i]][0], true, MODVK[order[i]][1]);
@@ -683,7 +683,7 @@ function mergeMods(e) {
   return { ctrl: mods.ctrl || e.ctrlKey || e.metaKey, alt: mods.alt || e.altKey, shift: mods.shift || e.shiftKey, win: mods.win };
 }
 
-// 实体键盘 code → Windows 虚拟键码
+// 實體鍵盤 code → Windows 虛擬鍵碼
 var CODE = { Backspace: 8, Tab: 9, Enter: 13, NumpadEnter: 13, Escape: 27, Space: 32, PageUp: [33, 1], PageDown: [34, 1],
   End: [35, 1], Home: [36, 1], ArrowLeft: [37, 1], ArrowUp: [38, 1], ArrowRight: [39, 1], ArrowDown: [40, 1],
   Insert: [45, 1], Delete: [46, 1], Semicolon: 186, Equal: 187, Comma: 188, Minus: 189, Period: 190, Slash: 191,
@@ -711,11 +711,11 @@ function resetKb() { kb.value = SENT; try { kb.setSelectionRange(1, 1); } catch 
 var composing = false, lastComposed = null;
 
 kb.addEventListener('keydown', function (e) {
-  if (e.isComposing || e.keyCode === 229 || composing) return;      // 输入法组字中，交给输入法
+  if (e.isComposing || e.keyCode === 229 || composing) return;      // 輸入法組字中，交給輸入法
   if (/^(Control|Alt|Shift|Meta|CapsLock|OS)$/.test(e.key)) return;
   var m = mergeMods(e), hasMod = m.ctrl || m.alt || m.win;
   var printable = e.key && e.key.length === 1;
-  if (printable && !hasMod) return;                                  // 一般字元走文字输入（支援输入法）
+  if (printable && !hasMod) return;                                  // 一般字元走文字輸入（支援輸入法）
   var v = vkOf(e);
   if (!v) return;
   e.preventDefault();
@@ -734,11 +734,11 @@ kb.addEventListener('input', function (e) {
   if (t === 'deleteContentBackward' || (kb.value.length < SENT.length && !d)) key(8, true), key(8, false);
   else if (t === 'insertLineBreak' || t === 'insertParagraph') combo(13, false, {});
   else if (d && (t === 'insertText' || t === 'insertFromPaste' || t === 'insertReplacementText' || t === '')) {
-    if (lastComposed && lastComposed.s === d && Date.now() - lastComposed.t < 150) { /* 组字已送出 */ }
+    if (lastComposed && lastComposed.s === d && Date.now() - lastComposed.t < 150) { /* 組字已送出 */ }
     else if (anySticky() && d.length === 1 && charVk(d)) { var v = charVk(d); stickyCombo(v[0], false); }
     else sendText(d);
   } else if (!d && kb.value.length > SENT.length) {
-    sendText(kb.value.slice(SENT.length));                           // 少数情况没有 data：直接取新增的文字
+    sendText(kb.value.slice(SENT.length));                           // 少數情況沒有 data：直接取新增的文字
   }
   resetKb();
 });
@@ -747,7 +747,7 @@ function kbOpen() { return document.activeElement === kb; }
 function showKeys(on) {
   keys.style.display = on ? 'flex' : 'none';
   $('kbBtn').className = on ? 'on' : '';
-  send(31, function (w) { w.bool(on); });          // CaretWatch：请远端回报输入位置
+  send(31, function (w) { w.bool(on); });          // CaretWatch：請遠端回報輸入位置
   if (on) { caret = null; placeKeys(); }
   else { clearSticky(); clampView(); apply(); }
 }
@@ -765,7 +765,7 @@ if (window.visualViewport) {
 kb.addEventListener('focus', function () { resetKb(); showKeys(true); setTimeout(placeKeys, 300); });
 kb.addEventListener('blur', function () { showKeys(false); window.scrollTo(0, 0); });
 
-// 按钮在 touchend 处理并取消预设动作，键盘才不会因为焦点跑掉而收起
+// 按鈕在 touchend 處理並取消預設動作，鍵盤才不會因為焦點跑掉而收起
 function onTap(el, fn) {
   var moved = false, sx = 0;
   el.addEventListener('touchstart', function (e) { moved = false; sx = e.touches[0].clientX; }, { passive: true });
@@ -782,7 +782,7 @@ onTap($('kbHide'), function () { kb.blur(); });
     onTap(b, function () {
       var mod = b.getAttribute('data-mod');
       if (mod) {
-        // 再按一次已亮起的 Win = 单按 Win（开始功能表）
+        // 再按一次已亮起的 Win = 單按 Win（開始功能表）
         if (mod === 'win' && mods.win && !mods.ctrl && !mods.alt && !mods.shift) { clearSticky(); combo(91, true, {}); return; }
         mods[mod] = !mods[mod]; b.className = mods[mod] ? 'on' : '';
         return;

@@ -1,4 +1,4 @@
-﻿// 控制端：需要时才打开，输入主机 IP 与密码即可连线。
+﻿// 控制端：需要時才開啟，輸入主機 IP 與密碼即可連線。
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -92,7 +92,7 @@ namespace RemoteControl
 
         static string HostsPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "hosts.txt"); } }
 
-        /// <summary>常用电脑清单（名称 + IP[:埠]），一行一台：名称&lt;Tab&gt;地址</summary>
+        /// <summary>常用電腦清單（名稱 + IP[:埠]），一行一台：名稱&lt;Tab&gt;地址</summary>
         public static List<HostEntry> LoadHosts(string lastAddr)
         {
             List<HostEntry> list = new List<HostEntry>();
@@ -109,10 +109,10 @@ namespace RemoteControl
                 }
             }
             catch { }
-            // 旧版只记得一个地址：转成清单里的第一台
+            // 舊版只記得一個地址：轉成清單裡的第一台
             if (list.Count == 0 && !string.IsNullOrEmpty(lastAddr))
             {
-                HostEntry e = new HostEntry(); e.Name = L.T("我的电脑", "My PC"); e.Addr = lastAddr;
+                HostEntry e = new HostEntry(); e.Name = L.T("我的電腦", "My PC"); e.Addr = lastAddr;
                 list.Add(e);
             }
             return list;
@@ -159,7 +159,7 @@ namespace RemoteControl
 
         public ConnectForm()
         {
-            Text = L.T("Remote Control 连线", "Remote Control - Connect");
+            Text = L.T("Remote Control 連線", "Remote Control - Connect");
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -169,21 +169,21 @@ namespace RemoteControl
             Font = new Font("Microsoft YaHei UI", 9f);
             ClientSize = new Size(400, 330);
 
-            // 电脑清单：下拉选择，名称可自订
-            Label hl = new Label(); hl.Text = L.T("电脑:", "PC:"); hl.Location = new Point(15, 18); hl.AutoSize = true; Controls.Add(hl);
+            // 電腦清單：下拉選擇，名稱可自訂
+            Label hl = new Label(); hl.Text = L.T("電腦:", "PC:"); hl.Location = new Point(15, 18); hl.AutoSize = true; Controls.Add(hl);
             hostList.DropDownStyle = ComboBoxStyle.DropDownList;
             hostList.Location = new Point(120, 15); hostList.Width = 155; hostList.DropDownWidth = 300;
             Controls.Add(hostList);
             addBtn.Text = L.T("新增", "Add"); addBtn.Location = new Point(280, 14); addBtn.Size = new Size(52, 26);
-            delBtn.Text = L.T("删除", "Delete"); delBtn.Location = new Point(334, 14); delBtn.Size = new Size(52, 26);
+            delBtn.Text = L.T("刪除", "Delete"); delBtn.Location = new Point(334, 14); delBtn.Size = new Size(52, 26);
             Controls.Add(addBtn); Controls.Add(delBtn);
 
-            AddRow(L.T("名称:", "Name:"), nameBox, 50);
-            AddRow(L.T("主机 IP[:埠]:", "Host IP[:port]:"), addr, 85);
-            AddRow(L.T("密码:", "Password:"), pw, 120); pw.UseSystemPasswordChar = true;
-            Label ql = new Label(); ql.Text = L.T("画质:", "Quality:"); ql.Location = new Point(15, 158); ql.AutoSize = true; Controls.Add(ql);
+            AddRow(L.T("名稱:", "Name:"), nameBox, 50);
+            AddRow(L.T("主機 IP[:埠]:", "Host IP[:port]:"), addr, 85);
+            AddRow(L.T("密碼:", "Password:"), pw, 120); pw.UseSystemPasswordChar = true;
+            Label ql = new Label(); ql.Text = L.T("畫質:", "Quality:"); ql.Location = new Point(15, 158); ql.AutoSize = true; Controls.Add(ql);
             qual.DropDownStyle = ComboBoxStyle.DropDownList;
-            qual.Items.AddRange(new object[] { L.T("高（区网）", "High (LAN)"), L.T("中", "Medium"), L.T("低（网路慢时）", "Low (slow network)") });
+            qual.Items.AddRange(new object[] { L.T("高（區網）", "High (LAN)"), L.T("中", "Medium"), L.T("低（網路慢時）", "Low (slow network)") });
             qual.Location = new Point(120, 155); qual.Width = 150;
             Controls.Add(qual);
 
@@ -193,10 +193,10 @@ namespace RemoteControl
             if (s.Length > 1) int.TryParse(s[1], out qi);
             qual.SelectedIndex = Math.Max(0, Math.Min(2, qi));
 
-            privacyBox.Text = L.T("隐私模式：操作时对方萤幕保持全黑", "Privacy mode: remote screen stays black while I control it");
+            privacyBox.Text = L.T("隱私模式：操作時對方螢幕保持全黑", "Privacy mode: remote screen stays black while I control it");
             privacyBox.Location = new Point(15, 190); privacyBox.AutoSize = true;
             privacyBox.Checked = s.Length > 2 ? s[2] == "1" : true;
-            offBox.Text = L.T("断开后让对方萤幕黑屏待命（不会睡眠断线）", "Keep remote screen black after disconnect (stays online)");
+            offBox.Text = L.T("斷開後讓對方螢幕黑屏待命（不會睡眠斷線）", "Keep remote screen black after disconnect (stays online)");
             offBox.Location = new Point(15, 215); offBox.AutoSize = true;
             offBox.Checked = s.Length > 3 ? s[3] == "1" : true;
             Controls.Add(privacyBox); Controls.Add(offBox);
@@ -204,7 +204,7 @@ namespace RemoteControl
             status.Location = new Point(15, 248); status.Size = new Size(370, 20); status.ForeColor = Color.Firebrick;
             Controls.Add(status);
 
-            go.Text = L.T("连线", "Connect"); go.Location = new Point(290, 282); go.Size = new Size(95, 32);
+            go.Text = L.T("連線", "Connect"); go.Location = new Point(290, 282); go.Size = new Size(95, 32);
             go.Click += delegate { Connect(); };
             Controls.Add(go);
             AcceptButton = go;
@@ -224,7 +224,7 @@ namespace RemoteControl
             Controls.Add(sshLink);
 
             hosts = ClientSettings.LoadHosts(lastAddr);
-            if (hosts.Count == 0) { HostEntry e = new HostEntry(); e.Name = L.T("新电脑", "New PC"); hosts.Add(e); }
+            if (hosts.Count == 0) { HostEntry e = new HostEntry(); e.Name = L.T("新電腦", "New PC"); hosts.Add(e); }
             foreach (HostEntry e in hosts) hostList.Items.Add(e);
             int sel = 0;
             for (int i = 0; i < hosts.Count; i++) if (hosts[i].Addr == lastAddr) { sel = i; break; }
@@ -234,7 +234,7 @@ namespace RemoteControl
             addr.TextChanged += delegate { EditSelected(); };
             addBtn.Click += delegate
             {
-                HostEntry e = new HostEntry(); e.Name = L.T("新电脑", "New PC");
+                HostEntry e = new HostEntry(); e.Name = L.T("新電腦", "New PC");
                 hosts.Add(e); hostList.Items.Add(e);
                 hostList.SelectedIndex = hostList.Items.Count - 1;
                 nameBox.Focus(); nameBox.SelectAll();
@@ -243,10 +243,10 @@ namespace RemoteControl
             {
                 int i = hostList.SelectedIndex;
                 if (i < 0) return;
-                if (MessageBox.Show(this, L.T("要从清单删除「", "Remove \"") + hosts[i].ToString().Trim() + L.T("」吗？", "\" from the list?"), Text,
+                if (MessageBox.Show(this, L.T("要從清單刪除「", "Remove \"") + hosts[i].ToString().Trim() + L.T("」嗎？", "\" from the list?"), Text,
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 hosts.RemoveAt(i); hostList.Items.RemoveAt(i);
-                if (hosts.Count == 0) { HostEntry e = new HostEntry(); e.Name = L.T("新电脑", "New PC"); hosts.Add(e); hostList.Items.Add(e); }
+                if (hosts.Count == 0) { HostEntry e = new HostEntry(); e.Name = L.T("新電腦", "New PC"); hosts.Add(e); hostList.Items.Add(e); }
                 hostList.SelectedIndex = Math.Min(i, hosts.Count - 1);
                 ClientSettings.SaveHosts(hosts);
             };
@@ -267,7 +267,7 @@ namespace RemoteControl
             delBtn.Enabled = hosts.Count > 1 || hosts[i].Addr.Length > 0;
         }
 
-        // 编辑名称或地址时，同步更新下拉清单里的显示
+        // 編輯名稱或地址時，同步更新下拉清單裡的顯示
         void EditSelected()
         {
             if (syncing) return;
@@ -276,7 +276,7 @@ namespace RemoteControl
             hosts[i].Name = nameBox.Text;
             hosts[i].Addr = addr.Text.Trim();
             syncing = true;
-            hostList.Items[i] = hosts[i];   // 重新整理显示文字
+            hostList.Items[i] = hosts[i];   // 重新整理顯示文字
             syncing = false;
         }
 
@@ -291,17 +291,17 @@ namespace RemoteControl
         {
             string a = addr.Text.Trim();
             string password = pw.Text;
-            if (a.Length == 0) { status.Text = L.T("请输入主机 IP", "Please enter the host IP"); return; }
+            if (a.Length == 0) { status.Text = L.T("請輸入主機 IP", "Please enter the host IP"); return; }
             string host = a; int port = Proto.DefaultPort;
             int colon = a.LastIndexOf(':');
             if (colon > 0 && a.IndexOf(':') == colon)
             {
                 host = a.Substring(0, colon);
-                if (!int.TryParse(a.Substring(colon + 1), out port)) { status.Text = L.T("埠号格式错误", "Invalid port number"); return; }
+                if (!int.TryParse(a.Substring(colon + 1), out port)) { status.Text = L.T("埠號格式錯誤", "Invalid port number"); return; }
             }
             int qi = qual.SelectedIndex;
             bool priv = privacyBox.Checked, off = offBox.Checked;
-            go.Enabled = false; status.ForeColor = Color.DimGray; status.Text = L.T("连线中…", "Connecting...");
+            go.Enabled = false; status.ForeColor = Color.DimGray; status.Text = L.T("連線中…", "Connecting...");
 
             Thread t = new Thread(delegate ()
             {
@@ -309,7 +309,7 @@ namespace RemoteControl
                 try
                 {
                     IAsyncResult ar = tcp.BeginConnect(host, port, null, null);
-                    if (!ar.AsyncWaitHandle.WaitOne(8000)) throw new IOException(L.T("连线逾时（主机未开机、防火墙或路由器未开放埠 ", "Connection timed out (host is off, or firewall/router is blocking port ") + port + L.T("）", ")"));
+                    if (!ar.AsyncWaitHandle.WaitOne(8000)) throw new IOException(L.T("連線逾時（主機未開機、防火牆或路由器未開放埠 ", "Connection timed out (host is off, or firewall/router is blocking port ") + port + L.T("）", ")"));
                     tcp.EndConnect(ar);
                     tcp.NoDelay = true;
                     tcp.ReceiveTimeout = 20000; tcp.SendTimeout = 20000;
@@ -319,7 +319,7 @@ namespace RemoteControl
                         Channel = ch; Address = a; Quality = Qualities[qi];
                         Privacy = priv; OffOnExit = off;
                         ClientSettings.Save(a, qi, priv, off);
-                        ClientSettings.SaveHosts(hosts);   // 连线成功才记住新的电脑/名称
+                        ClientSettings.SaveHosts(hosts);   // 連線成功才記住新的電腦/名稱
                         DialogResult = DialogResult.OK;
                         Close();
                     });
@@ -327,7 +327,7 @@ namespace RemoteControl
                 catch (Exception ex)
                 {
                     tcp.Close();
-                    string msg = ex is SocketException ? L.T("无法连线: ", "Cannot connect: ") + ex.Message : ex.Message;
+                    string msg = ex is SocketException ? L.T("無法連線: ", "Cannot connect: ") + ex.Message : ex.Message;
                     BeginInvoke((MethodInvoker)delegate
                     {
                         go.Enabled = true; status.ForeColor = Color.Firebrick; status.Text = msg;
@@ -423,7 +423,7 @@ namespace RemoteControl
         void UpdatePrivacyButton()
         {
             privacyBtn.Checked = privacy;
-            privacyBtn.Text = privacy ? L.T("隐私模式：开（对方黑屏）", "Privacy: ON (remote is black)") : L.T("隐私模式：关", "Privacy: OFF");
+            privacyBtn.Text = privacy ? L.T("隱私模式：開（對方黑屏）", "Privacy: ON (remote is black)") : L.T("隱私模式：關", "Privacy: OFF");
         }
 
         public ViewerForm(SecureChannel ch, string addr, int quality, bool privacy, bool offOnExit)
@@ -431,7 +431,7 @@ namespace RemoteControl
             this.ch = ch; this.addr = addr;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             this.quality = quality; this.privacy = privacy; this.offOnExit = offOnExit;
-            Text = L.T("远端桌面 - ", "Remote Desktop - ") + addr;
+            Text = L.T("遠端桌面 - ", "Remote Desktop - ") + addr;
             StartPosition = FormStartPosition.CenterScreen;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             Size = new Size(wa.Width * 4 / 5, wa.Height * 4 / 5);
@@ -443,7 +443,7 @@ namespace RemoteControl
             view.Paint += OnViewPaint;
             view.MouseMove += delegate (object s, MouseEventArgs e)
             {
-                if (fullscreen && e.Y <= 1) ShowMiniBar();   // 全屏時滑鼠碰到最上緣：滑出小工具條
+                if (fullscreen && e.Y <= 1) ShowMiniBar();   // 全螢幕時滑鼠碰到最上緣：滑出小工具條
                 SendMouse(Proto.MouseMove, e, 0, false);
             };
             view.MouseDown += delegate (object s, MouseEventArgs e) { view.Focus(); SendButton(e, true); };
@@ -457,7 +457,7 @@ namespace RemoteControl
             };
 
             bar.GripStyle = ToolStripGripStyle.Hidden;
-            AddButton(L.T("全屏 (Ctrl+Alt+F)", "Full screen (Ctrl+Alt+F)"), ToggleFullscreen);
+            AddButton(L.T("全螢幕 (Ctrl+Alt+F)", "Full screen (Ctrl+Alt+F)"), ToggleFullscreen);
             bar.Items.Add(new ToolStripSeparator());
             ToolStripButton clipUp = AddButton(L.T("把我複製的文字送到遠端", "Send my copied text to remote"), delegate
             {
@@ -468,7 +468,7 @@ namespace RemoteControl
             clipUp.ToolTipText = L.T("先在這台電腦複製（Ctrl+C）一段文字，按這裡送過去，再到遠端按 Ctrl+V 貼上", "Copy text on this PC (Ctrl+C), click here, then press Ctrl+V on the remote PC to paste it");
             clipDown.ToolTipText = L.T("先在遠端複製（Ctrl+C）一段文字，按這裡拿回來，再到這台電腦按 Ctrl+V 貼上", "Copy text on the remote PC (Ctrl+C), click here, then press Ctrl+V on this PC to paste it");
             bar.Items.Add(new ToolStripSeparator());
-            AddButton(L.T("Win 键", "Win key"), delegate { SendKey(0x5B, true, true); SendKey(0x5B, false, true); });
+            AddButton(L.T("Win 鍵", "Win key"), delegate { SendKey(0x5B, true, true); SendKey(0x5B, false, true); });
             AddButton("Ctrl+Shift+Esc", delegate
             {
                 SendKey(0x11, true, false); SendKey(0x10, true, false); SendKey(0x1B, true, false);
@@ -477,7 +477,7 @@ namespace RemoteControl
             bar.Items.Add(new ToolStripSeparator());
             ToolStripComboBox q = new ToolStripComboBox();
             q.DropDownStyle = ComboBoxStyle.DropDownList;
-            q.Items.AddRange(new object[] { L.T("画质: 高", "Quality: High"), L.T("画质: 中", "Quality: Medium"), L.T("画质: 低", "Quality: Low") });
+            q.Items.AddRange(new object[] { L.T("畫質: 高", "Quality: High"), L.T("畫質: 中", "Quality: Medium"), L.T("畫質: 低", "Quality: Low") });
             q.SelectedIndex = quality >= 80 ? 0 : quality >= 60 ? 1 : 2;
             q.SelectedIndexChanged += delegate
             {
@@ -539,7 +539,7 @@ namespace RemoteControl
                 FileMsg.OpenFolder(LocalInbox);
             });
             bar.Items.Add(fileMenu);
-            AddButton(L.T("断开", "Disconnect"), delegate { Close(); });
+            AddButton(L.T("斷開", "Disconnect"), delegate { Close(); });
 
             xferCancel.Text = L.T("取消傳輸", "Cancel transfer");
             xferCancel.Alignment = ToolStripItemAlignment.Right;
@@ -576,7 +576,7 @@ namespace RemoteControl
             {
                 long b = ch.BytesReceived;
                 if (fullscreen && (upSender != null || downRecv != null)) { frames = 0; lastBytes = b; return; }
-                Text = string.Format(L.T("远端桌面 - {0}   {1} fps   {2} KB/s", "Remote Desktop - {0}   {1} fps   {2} KB/s"), addr, frames, (b - lastBytes) / 1024);
+                Text = string.Format(L.T("遠端桌面 - {0}   {1} fps   {2} KB/s", "Remote Desktop - {0}   {1} fps   {2} KB/s"), addr, frames, (b - lastBytes) / 1024);
                 frames = 0; lastBytes = b;
             };
 
@@ -778,7 +778,7 @@ namespace RemoteControl
             }
             xferBar.Value = Pct(allDone, allTotal);
             xferLabel.Text = string.Join("    ", parts.ToArray());
-            if (fullscreen) Text = xferLabel.Text;   // 全屏時工具列隱藏，至少在工作列標題看得到
+            if (fullscreen) Text = xferLabel.Text;   // 全螢幕時工具列隱藏，至少在工作列標題看得到
         }
 
         ToolStripButton AddButton(string text, EventHandler click)
@@ -938,7 +938,7 @@ namespace RemoteControl
 
         void OnLocalKey(int vk, bool down, bool ext)
         {
-            // 本機快捷鍵 Ctrl+Alt+F：切換全屏（不送到遠端）
+            // 本機快捷鍵 Ctrl+Alt+F：切換全螢幕（不送到遠端）
             if (down && vk == (int)Keys.F && IsDown(0x11, 0xA2, 0xA3) && IsDown(0x12, 0xA4, 0xA5))
             {
                 BeginInvoke((MethodInvoker)delegate { ToggleFullscreen(null, EventArgs.Empty); });
@@ -983,7 +983,7 @@ namespace RemoteControl
             bool down = m.Msg == WM_KEYDOWN || m.Msg == WM_SYSKEYDOWN;
             bool ext = ((m.LParam.ToInt64() >> 24) & 1) != 0;
 
-            // 本机快捷键 Ctrl+Alt+F：切换全屏
+            // 本機快捷鍵 Ctrl+Alt+F：切換全螢幕
             if (down && vk == (int)Keys.F && (ModifierKeys & (Keys.Control | Keys.Alt)) == (Keys.Control | Keys.Alt))
             {
                 ToggleFullscreen(null, EventArgs.Empty);
@@ -996,7 +996,7 @@ namespace RemoteControl
             return true;
         }
 
-        // ---- 全屏小工具條：滑鼠移到螢幕最上緣時滑出，離開後自動收起 ----
+        // ---- 全螢幕小工具條：滑鼠移到螢幕最上緣時滑出，離開後自動收起 ----
         readonly FlowLayoutPanel miniBar = new FlowLayoutPanel();
         readonly System.Windows.Forms.Timer miniTimer = new System.Windows.Forms.Timer();
         bool miniWanted;
@@ -1018,8 +1018,8 @@ namespace RemoteControl
             l.Anchor = AnchorStyles.Left;
             l.Margin = new Padding(4, 0, 12, 0);
             miniBar.Controls.Add(l);
-            miniBar.Controls.Add(MiniButton(L.T("退出全屏", "Exit full screen"), delegate { ToggleFullscreen(null, EventArgs.Empty); }));
-            miniBar.Controls.Add(MiniButton(L.T("断开", "Disconnect"), delegate { Close(); }));
+            miniBar.Controls.Add(MiniButton(L.T("退出全螢幕", "Exit full screen"), delegate { ToggleFullscreen(null, EventArgs.Empty); }));
+            miniBar.Controls.Add(MiniButton(L.T("斷開", "Disconnect"), delegate { Close(); }));
 
             miniTimer.Interval = 15;
             miniTimer.Tick += delegate { MiniTick(); };
@@ -1112,7 +1112,7 @@ namespace RemoteControl
                 if (fb == null || d.Width <= 0)
                 {
                     g.Clear(Color.Black);
-                    TextRenderer.DrawText(g, L.T("等待画面…", "Waiting for screen..."), Font, view.ClientRectangle, Color.Gray,
+                    TextRenderer.DrawText(g, L.T("等待畫面…", "Waiting for screen..."), Font, view.ClientRectangle, Color.Gray,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                     return;
                 }
@@ -1362,7 +1362,7 @@ namespace RemoteControl
                                 {
                                     privacy = on;
                                     UpdatePrivacyButton();
-                                    if (msg.Length > 0) MessageBox.Show(this, msg, L.T("隐私模式", "Privacy mode"));
+                                    if (msg.Length > 0) MessageBox.Show(this, msg, L.T("隱私模式", "Privacy mode"));
                                 });
                                 break;
                             }
@@ -1387,7 +1387,7 @@ namespace RemoteControl
                     BeginInvoke((MethodInvoker)delegate
                     {
                         if (closing) return;
-                        MessageBox.Show(this, L.T("连线中断: ", "Connection lost: ") + ex.Message, "Remote Control");
+                        MessageBox.Show(this, L.T("連線中斷: ", "Connection lost: ") + ex.Message, "Remote Control");
                         Close();
                     });
                 }

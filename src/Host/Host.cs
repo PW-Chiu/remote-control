@@ -1,4 +1,4 @@
-﻿// 被控端：背景执行，无视窗。闲置时只开着一个监听埠，有人连上才开始截图。
+﻿// 被控端：背景執行，無視窗。閒置時只開著一個監聽埠，有人連上才開始截圖。
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -57,11 +57,11 @@ namespace RemoteControl
             Single = new Mutex(true, "Local\\RemoteControlHost_Single", out created);
             if (!created)
             {
-                // 可能是「修改密码后重新启动」，旧的程式正在结束：最多等 5 秒
+                // 可能是「修改密碼後重新啟動」，舊的程式正在結束：最多等 5 秒
                 try { if (!Single.WaitOne(5000)) return; }
                 catch (AbandonedMutexException) { }
             }
-            // 万一上次异常结束时游标还是透明的，先还原
+            // 萬一上次異常結束時游標還是透明的，先還原
             Native.RestoreCursorsForce();
             Brightness.RestoreAfterCrash();
             Gamma.RestoreAfterCrash();
@@ -71,7 +71,7 @@ namespace RemoteControl
 
             HostConfig cfg;
             try { cfg = HostConfig.Load(ConfigPath); }
-            catch (Exception ex) { Log.Write("读取设定失败: " + ex.Message); return; }
+            catch (Exception ex) { Log.Write("讀取設定失敗: " + ex.Message); return; }
             // 連線紀錄：啟動時與之後每 6 小時刪掉超過保留天數的部分
             logTimer = new System.Threading.Timer(delegate { Log.Prune(); }, null, 0, 6 * 3600 * 1000);
 
@@ -88,7 +88,7 @@ namespace RemoteControl
 
         public static Mutex Single;
 
-        /// <summary>重新启动自己（修改密码后让新设定生效）。须在主执行绪呼叫。</summary>
+        /// <summary>重新啟動自己（修改密碼後讓新設定生效）。須在主執行緒呼叫。</summary>
         public static void Restart(HostServer server)
         {
             server.StopListening();
@@ -193,8 +193,8 @@ namespace RemoteControl
                 else if (k == "logdays") Log.KeepDays = Math.Max(0, int.Parse(v));
                 else if (k == "weballowlan") c.WebAllowLan = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase);
             }
-            if (c.Salt == null || c.Salt.Length != 16 || prot == null) throw new InvalidDataException(L.T("host.ini 不完整，请执行 RCHost.exe --setup", "host.ini is incomplete, please run RCHost.exe --setup"));
-            // 金钥用 Windows DPAPI 加密保存，只有同一个 Windows 帐号能解开
+            if (c.Salt == null || c.Salt.Length != 16 || prot == null) throw new InvalidDataException(L.T("host.ini 不完整，請執行 RCHost.exe --setup", "host.ini is incomplete, please run RCHost.exe --setup"));
+            // 金鑰用 Windows DPAPI 加密儲存，只有同一個 Windows 帳號能解開
             c.Key = ProtectedData.Unprotect(prot, c.Salt, DataProtectionScope.CurrentUser);
             return c;
         }
@@ -205,7 +205,7 @@ namespace RemoteControl
             byte[] key = Proto.DeriveKey(password, salt, Proto.DefaultIterations);
             byte[] prot = ProtectedData.Protect(key, salt, DataProtectionScope.CurrentUser);
             string text =
-                "# Remote Control 主机设定（金钥已用 DPAPI 加密，修改密码请执行 RCHost.exe --setup）\r\n" +
+                "# Remote Control 主機設定（金鑰已用 DPAPI 加密，修改密碼請執行 RCHost.exe --setup）\r\n" +
                 "Port=" + port + "\r\n" +
                 "Salt=" + Convert.ToBase64String(salt) + "\r\n" +
                 "Iterations=" + Proto.DefaultIterations + "\r\n" +
@@ -228,7 +228,7 @@ namespace RemoteControl
         WebServer web;
         volatile bool stopping;
 
-        /// <summary>状态改变时呼叫（在背景执行绪）：参数为已连线的 IP，没有连线时为 null。</summary>
+        /// <summary>狀態改變時呼叫（在背景執行緒）：參數為已連線的 IP，沒有連線時為 null。</summary>
         public Action<string> StatusChanged;
 
         void Notify(string ip)
@@ -247,7 +247,7 @@ namespace RemoteControl
             DisconnectCurrent();
         }
 
-        /// <summary>从被控端这边断开目前连线（不会关萤幕）。</summary>
+        /// <summary>從被控端這邊斷開目前連線（不會關螢幕）。</summary>
         public void DisconnectCurrent()
         {
             HostSession s;
@@ -266,12 +266,12 @@ namespace RemoteControl
                 }
                 catch (Exception ex)
                 {
-                    Log.Write("无法监听埠 " + cfg.Port + ": " + ex.Message + "，30 秒后重试");
+                    Log.Write("無法監聽埠 " + cfg.Port + ": " + ex.Message + "，30 秒後重試");
                     listener = null;
                     Thread.Sleep(30000);
                 }
             }
-            Log.Write("主机启动，监听埠 " + cfg.Port);
+            Log.Write("主機啟動，監聽埠 " + cfg.Port);
             int webPort = cfg.WebPort >= 0 ? cfg.WebPort : cfg.Port + 1;
             if (webPort > 0 && webPort < 65536)
             {
@@ -289,7 +289,7 @@ namespace RemoteControl
                 catch (Exception ex)
                 {
                     if (stopping) return;
-                    Log.Write("Accept 错误: " + ex.Message); Thread.Sleep(1000); continue;
+                    Log.Write("Accept 錯誤: " + ex.Message); Thread.Sleep(1000); continue;
                 }
                 TcpClient cc = c;
                 Thread t = new Thread(delegate () { Handle(cc); }, 256 * 1024);
@@ -325,7 +325,7 @@ namespace RemoteControl
                 {
                     banned[ip] = DateTime.UtcNow.AddMinutes(10);
                     fails.Remove(ip);
-                    Log.Write("IP " + ip + " 连续输错 5 次，封锁 10 分钟");
+                    Log.Write("IP " + ip + " 連續輸錯 5 次，封鎖 10 分鐘");
                 }
                 else fails[ip] = n;
             }
@@ -349,7 +349,7 @@ namespace RemoteControl
 
             if (ch == null)
             {
-                Log.Write("密码错误: " + ip);
+                Log.Write("密碼錯誤: " + ip);
                 RecordFail(ip);
                 Thread.Sleep(1500);
                 c.Close();
@@ -365,7 +365,7 @@ namespace RemoteControl
         /// <summary>網頁版（iPad）用：認證通過後同樣走這裡。</summary>
         public void RunSession(IChannel ch, string ip)
         {
-            Log.Write("连线成功: " + ip);
+            Log.Write("連線成功: " + ip);
 
             HostSession s = new HostSession(ch, cfg.Inbox);
             HostSession old;
@@ -381,7 +381,7 @@ namespace RemoteControl
                 ch.Dispose();
                 bool idle;
                 lock (sessLock) { if (current == s) current = null; idle = current == null; }
-                Log.Write("连线结束: " + ip);
+                Log.Write("連線結束: " + ip);
                 if (idle)
                 {
                     // 沒有其他連線了：進入黑屏待命（看起來像關螢幕，但不會觸發待機斷線），
@@ -398,13 +398,13 @@ namespace RemoteControl
     class HostSession
     {
         const int BandH = 64;
-        const int MinFrameMs = 16;      // DXGI 时最高约 60 fps（GDI 时 40ms）
+        const int MinFrameMs = 16;      // DXGI 時最高約 60 fps（GDI 時 40ms）
         const int KeepAliveMs = 2000;
 
         readonly IChannel ch;
         volatile bool running = true;
         public readonly ManualResetEvent Finished = new ManualResetEvent(false);
-        readonly SemaphoreSlim credits = new SemaphoreSlim(2, 2);   // 最多 2 张画面在途中
+        readonly SemaphoreSlim credits = new SemaphoreSlim(2, 2);   // 最多 2 張畫面在途中
         volatile int quality = 60;
         volatile bool forceFull = true;
         public volatile bool OffOnExit = true;
@@ -460,7 +460,7 @@ namespace RemoteControl
             cursor.IsBackground = true;
             cursor.Start();
             try { Native.WakeDisplay(); CaptureLoop(); }
-            catch (Exception ex) { if (running) Log.Write("Session 结束: " + ex.Message); }
+            catch (Exception ex) { if (running) Log.Write("Session 結束: " + ex.Message); }
             finally
             {
                 Native.DisplayNotRequired();
@@ -606,7 +606,7 @@ namespace RemoteControl
             }
             catch (Win32Exception)
             {
-                // 锁定画面 / UAC 安全桌面时无法截图
+                // 鎖定畫面 / UAC 安全桌面時無法截圖
                 Thread.Sleep(300);
                 return false;
             }
@@ -1356,7 +1356,7 @@ namespace RemoteControl
 
         public SetupForm()
         {
-            Text = L.T("Remote Control 主机设定", "Remote Control - Host settings");
+            Text = L.T("Remote Control 主機設定", "Remote Control - Host settings");
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false;
@@ -1369,17 +1369,17 @@ namespace RemoteControl
             int existingPort = Proto.DefaultPort;
             try { if (File.Exists(HostProgram.ConfigPath)) existingPort = HostConfig.Load(HostProgram.ConfigPath).Port; } catch { }
 
-            AddRow(L.T("连接埠:", "Port:"), port, 15); port.Text = existingPort.ToString();
-            AddRow(L.T("连线密码:", "Password:"), pw1, 50); pw1.UseSystemPasswordChar = true;
-            AddRow(L.T("确认密码:", "Confirm:"), pw2, 85); pw2.UseSystemPasswordChar = true;
+            AddRow(L.T("連線埠:", "Port:"), port, 15); port.Text = existingPort.ToString();
+            AddRow(L.T("連線密碼:", "Password:"), pw1, 50); pw1.UseSystemPasswordChar = true;
+            AddRow(L.T("確認密碼:", "Confirm:"), pw2, 85); pw2.UseSystemPasswordChar = true;
 
-            autostart.Text = L.T("Windows 登入后自动在背景启动", "Start automatically at Windows sign-in");
+            autostart.Text = L.T("Windows 登入後自動在背景啟動", "Start automatically at Windows sign-in");
             autostart.Location = new Point(110, 120); autostart.AutoSize = true;
             autostart.Checked = !File.Exists(HostProgram.ConfigPath) || Autostart.IsEnabled();
             Controls.Add(autostart);
 
             Button ok = new Button();
-            ok.Text = L.T("储存", "Save"); ok.Location = new Point(250, 160); ok.Size = new Size(90, 30);
+            ok.Text = L.T("儲存", "Save"); ok.Location = new Point(250, 160); ok.Size = new Size(90, 30);
             ok.Click += delegate { Save(); };
             Controls.Add(ok);
             AcceptButton = ok;
@@ -1396,9 +1396,9 @@ namespace RemoteControl
         void Save()
         {
             int p;
-            if (!int.TryParse(port.Text.Trim(), out p) || p < 1 || p > 65535) { MessageBox.Show(this, L.T("连接埠必须是 1-65535", "Port must be 1-65535")); return; }
-            if (pw1.Text.Length < 8) { MessageBox.Show(this, L.T("密码至少 8 个字元（会暴露在网际网路上，建议 12 字元以上）", "Password must be at least 8 characters (12+ recommended, since it may be exposed to the internet)")); return; }
-            if (pw1.Text != pw2.Text) { MessageBox.Show(this, L.T("两次密码不一致", "Passwords do not match")); return; }
+            if (!int.TryParse(port.Text.Trim(), out p) || p < 1 || p > 65535) { MessageBox.Show(this, L.T("連線埠必須是 1-65535", "Port must be 1-65535")); return; }
+            if (pw1.Text.Length < 8) { MessageBox.Show(this, L.T("密碼至少 8 個字元（會暴露在網際網路上，建議 12 字元以上）", "Password must be at least 8 characters (12+ recommended, since it may be exposed to the internet)")); return; }
+            if (pw1.Text != pw2.Text) { MessageBox.Show(this, L.T("兩次密碼不一致", "Passwords do not match")); return; }
             Cursor = Cursors.WaitCursor;
             try
             {
@@ -1406,11 +1406,11 @@ namespace RemoteControl
                 string note = Autostart.Set(autostart.Checked);
                 if (note != null) MessageBox.Show(this, note, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-            catch (Exception ex) { Cursor = Cursors.Default; MessageBox.Show(this, L.T("储存失败: ", "Save failed: ") + ex.Message); return; }
+            catch (Exception ex) { Cursor = Cursors.Default; MessageBox.Show(this, L.T("儲存失敗: ", "Save failed: ") + ex.Message); return; }
             Cursor = Cursors.Default;
             Saved = true;
             if (!FromTray)
-                MessageBox.Show(this, L.T("设定已储存。\r\n若主机程式已在执行，请在右下角图示选「重新启动」让新密码生效。", "Settings saved.\r\nIf the host is already running, choose \"Restart\" from the tray icon to apply the new password."), Text);
+                MessageBox.Show(this, L.T("設定已儲存。\r\n若主機程式已在執行，請在右下角圖示選「重新啟動」讓新密碼生效。", "Settings saved.\r\nIf the host is already running, choose \"Restart\" from the tray icon to apply the new password."), Text);
             Close();
         }
     }

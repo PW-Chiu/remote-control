@@ -66,8 +66,8 @@ namespace RemoteControl
         public string[] Exes = new string[0];               // 相對於 Program Files 的路徑
         public string[] ConnectNames = new string[0], DisconnectNames = new string[0];
 
-        static readonly string[] CN = { "連線", "连线", "連接", "连接", "Connect" };
-        static readonly string[] DN = { "中斷連接", "中断连接", "中斷連線", "中斷", "断开连接", "斷開", "Disconnect" };
+        static readonly string[] CN = { "連線", "連線", "連線", "連線", "Connect" };
+        static readonly string[] DN = { "中斷連線", "中斷連線", "中斷連線", "中斷", "斷開連線", "斷開", "Disconnect" };
 
         public static readonly VpnKind[] All = new VpnKind[]
         {
@@ -85,7 +85,7 @@ namespace RemoteControl
                 Match = "OpenVPN|TAP-Windows|Wintun", ConnectNames = CN, DisconnectNames = DN },
             new VpnKind { Id = "wireguard", Zh = "WireGuard", En = "WireGuard", Exes = new[] { @"WireGuard\wireguard.exe" },
                 ArgZh = "通道名稱", ArgEn = "Tunnel name", Match = "WireGuard",
-                ConnectNames = new[] { "啟用", "启用", "Activate" }, DisconnectNames = new[] { "停用", "Deactivate" } },
+                ConnectNames = new[] { "啟用", "啟用", "Activate" }, DisconnectNames = new[] { "停用", "Deactivate" } },
             new VpnKind { Id = "pulse", Zh = "Ivanti / Pulse Secure", En = "Ivanti / Pulse Secure",
                 Exes = new[] { @"Common Files\Pulse Secure\JamUI\Pulse.exe", @"Common Files\Ivanti Secure Access Client\JamUI\Pulse.exe" },
                 Match = "Juniper|Pulse Secure|Ivanti", ConnectNames = CN, DisconnectNames = DN },

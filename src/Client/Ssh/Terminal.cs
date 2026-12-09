@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
@@ -81,7 +81,7 @@ namespace RemoteControl
             BackColor = DefBg;
             ImeMode = ImeMode.Off;   // 進入終端機時輸入法預設英文模式（要打中文可按 Shift 切換）
             Cursor = Cursors.IBeam;
-            SetFont(11f);
+            ApplyFont(savedSize);
             main = NewScreen(cols, rows); alt = NewScreen(cols, rows); scr = main;
             top = 0; bottom = rows - 1;
             tabs = NewTabs(cols);
@@ -99,7 +99,28 @@ namespace RemoteControl
 
         public float FontSize { get { return font.Size; } }
 
+        // 字體大小記在 %APPDATA%\RemoteControl\ssh-term-font.txt，下次開啟沿用
+        static float savedSize = LoadSize();
+        static string SizeFile { get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemoteControl", "ssh-term-font.txt"); } }
+        static float LoadSize()
+        {
+            try { float v; if (float.TryParse(System.IO.File.ReadAllText(SizeFile).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v)) return Math.Max(7f, Math.Min(32f, v)); } catch { }
+            return 11f;
+        }
+
         public void SetFont(float size)
+        {
+            ApplyFont(size);
+            savedSize = font.Size;
+            try
+            {
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(SizeFile));
+                System.IO.File.WriteAllText(SizeFile, savedSize.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch { }
+        }
+
+        void ApplyFont(float size)
         {
             size = Math.Max(7f, Math.Min(32f, size));
             Font f = new Font("Consolas", size, FontStyle.Regular, GraphicsUnit.Point);

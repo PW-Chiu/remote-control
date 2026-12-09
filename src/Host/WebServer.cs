@@ -45,12 +45,12 @@ namespace RemoteControl
                 }
                 catch (Exception ex)
                 {
-                    Log.Write("网页版无法监听埠 " + port + ": " + ex.Message + "，30 秒后重试");
+                    Log.Write("網頁版無法監聽埠 " + port + ": " + ex.Message + "，30 秒後重試");
                     Thread.Sleep(30000);
                 }
             }
             if (stopping) return;
-            Log.Write("网页版监听埠 " + port);
+            Log.Write("網頁版監聽埠 " + port);
             while (!stopping)
             {
                 TcpClient c;
@@ -58,7 +58,7 @@ namespace RemoteControl
                 catch (Exception ex)
                 {
                     if (stopping) return;
-                    Log.Write("网页版 Accept 错误: " + ex.Message); Thread.Sleep(1000); continue;
+                    Log.Write("網頁版 Accept 錯誤: " + ex.Message); Thread.Sleep(1000); continue;
                 }
                 TcpClient cc = c;
                 Thread t = new Thread(delegate () { Handle(cc); }, 256 * 1024);
@@ -120,7 +120,7 @@ namespace RemoteControl
                 if (addr == null || !Allowed(addr))
                 {
                     Reply(ns, "403 Forbidden", "text/plain; charset=utf-8",
-                        Encoding.UTF8.GetBytes("Remote Control 网页版只接受 Tailscale 连线。\n请在 iPad 安装 Tailscale 并登入，再用 Tailscale IP（100.x.x.x）打开这个网页。\n\nRemote Control web client only accepts Tailscale connections.\nInstall and sign in to Tailscale on your iPad, then open this page with the Tailscale IP (100.x.x.x)."));
+                        Encoding.UTF8.GetBytes("Remote Control 網頁版只接受 Tailscale 連線。\n請在 iPad 安裝 Tailscale 並登入，再用 Tailscale IP（100.x.x.x）開啟這個網頁。\n\nRemote Control web client only accepts Tailscale connections.\nInstall and sign in to Tailscale on your iPad, then open this page with the Tailscale IP (100.x.x.x)."));
                     c.Close(); return;
                 }
 
@@ -158,7 +158,7 @@ namespace RemoteControl
                     Reply(ns, "200 OK", "image/png", Resource("web-icon.png"));
                 else if (path == "/manifest.json")
                     Reply(ns, "200 OK", "application/manifest+json; charset=utf-8", Encoding.UTF8.GetBytes(
-                        "{\"name\":\"" + L.T("远端电脑", "Remote PC") + "\",\"short_name\":\"" + L.T("远端电脑", "Remote PC") + "\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\"," +
+                        "{\"name\":\"" + L.T("遠端電腦", "Remote PC") + "\",\"short_name\":\"" + L.T("遠端電腦", "Remote PC") + "\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\"," +
                         "\"background_color\":\"#000000\",\"theme_color\":\"#000000\"," +
                         "\"icons\":[{\"src\":\"/icon.png?v=3\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}"));
                 else
@@ -176,7 +176,7 @@ namespace RemoteControl
             byte[] key = Proto.DeriveKey(pw ?? "", cfg.Salt, cfg.Iterations);
             if (pw == null || !Proto.FixedEquals(key, 0, cfg.Key, 32))
             {
-                Log.Write("网页版密码错误: " + ip);
+                Log.Write("網頁版密碼錯誤: " + ip);
                 server.RecordFail(ip);
                 Thread.Sleep(1500);
                 try { ch.SendText("bad"); } catch { }
@@ -185,7 +185,7 @@ namespace RemoteControl
             }
             server.ClearFails(ip);
             ch.SendText("ok");
-            Log.Write("网页版 Linux（SSH）: " + ip);
+            Log.Write("網頁版 Linux（SSH）: " + ip);
             return true;
         }
 
@@ -197,7 +197,7 @@ namespace RemoteControl
             byte[] key = Proto.DeriveKey(pw ?? "", cfg.Salt, cfg.Iterations);
             if (pw == null || !Proto.FixedEquals(key, 0, cfg.Key, 32))
             {
-                Log.Write("网页版密码错误: " + ip);
+                Log.Write("網頁版密碼錯誤: " + ip);
                 server.RecordFail(ip);
                 Thread.Sleep(1500);
                 try { ch.SendText("bad"); } catch { }
@@ -208,7 +208,7 @@ namespace RemoteControl
             ch.SendText("ok");
             c.ReceiveTimeout = 20000;
             c.SendTimeout = 20000;
-            server.RunSession(ch, ip + "（网页）");
+            server.RunSession(ch, ip + "（網頁）");
         }
 
         static byte[] Resource(string name)
@@ -290,10 +290,10 @@ namespace RemoteControl
         public string ReceiveText()
         {
             try { return Encoding.UTF8.GetString(Receive()); }
-            catch (Exception ex) { Log.Write("网页版读取密码失败: " + ex.Message); return null; }
+            catch (Exception ex) { Log.Write("網頁版讀取密碼失敗: " + ex.Message); return null; }
         }
 
-        /// <summary>只由单一执行绪呼叫。</summary>
+        /// <summary>只由單一執行緒呼叫。</summary>
         public byte[] Receive()
         {
             MemoryStream msg = null;
@@ -311,18 +311,18 @@ namespace RemoteControl
                     len = 0;
                     for (int i = 0; i < 8; i++) len = (len << 8) | e[i];
                 }
-                if (len < 0 || len > Proto.MaxMessage) throw new IOException("封包长度异常");
+                if (len < 0 || len > Proto.MaxMessage) throw new IOException("封包長度異常");
                 byte[] mask = masked ? Proto.ReadBytes(ns, 4) : null;
                 byte[] p = Proto.ReadBytes(ns, (int)len);
                 if (masked) for (int i = 0; i < p.Length; i++) p[i] ^= mask[i & 3];
 
-                if (op == 8) throw new IOException("对方关闭连线");
+                if (op == 8) throw new IOException("對方關閉連線");
                 if (op == 9) { SendFrame(10, p, 0, p.Length); continue; }
                 if (op == 10) continue;
                 if (op == 1 || op == 2) { msg = new MemoryStream(); LastText = op == 1; }
-                if (msg == null) throw new IOException("WebSocket 格式错误");
+                if (msg == null) throw new IOException("WebSocket 格式錯誤");
                 msg.Write(p, 0, p.Length);
-                if (msg.Length > Proto.MaxMessage) throw new IOException("封包长度异常");
+                if (msg.Length > Proto.MaxMessage) throw new IOException("封包長度異常");
                 if (fin) return msg.ToArray();
             }
         }

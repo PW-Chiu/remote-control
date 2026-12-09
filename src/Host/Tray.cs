@@ -1,4 +1,4 @@
-﻿// 右下角通知区域图示：灰色 = 等待连线，绿色 = 有人连线中
+﻿// 右下角通知區域圖示：灰色 = 等待連線，綠色 = 有人連線中
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -30,7 +30,7 @@ namespace RemoteControl
             statusItem.Enabled = false;
             disconnectItem.Click += delegate { server.DisconnectCurrent(); };
             BuildMenu();
-            IntPtr force = menu.Handle; // 建立 handle，背景执行绪才能 BeginInvoke
+            IntPtr force = menu.Handle; // 建立 handle，背景執行緒才能 BeginInvoke
 
             icon.ContextMenuStrip = menu;
             icon.Visible = true;
@@ -144,7 +144,7 @@ namespace RemoteControl
             return p;
         }
 
-        // 跟程式图示同风格：彩色圆角方块 + 白色卡片 + 提示字元（灰色＝待命，绿色＝有人连线）
+        // 跟程式圖示同風格：彩色圓角方塊 + 白色卡片 + 提示字元（灰色＝待命，綠色＝有人連線）
         static Icon MakeIcon(Color color)
         {
             using (Bitmap b = new Bitmap(32, 32))

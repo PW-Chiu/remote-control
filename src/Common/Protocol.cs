@@ -1,4 +1,4 @@
-﻿// 共用：协议常量、密钥推导、加密通道 (C# 5, .NET Framework 4.7.2+)
+﻿// 共用：協議常量、金鑰推導、加密通道 (C# 5, .NET Framework 4.7.2+)
 using System;
 using System.IO;
 using System.Net.Sockets;
@@ -78,7 +78,7 @@ namespace RemoteControl
             while (count > 0)
             {
                 int n = s.Read(buf, off, count);
-                if (n <= 0) throw new EndOfStreamException(L.T("连线已关闭", "Connection closed"));
+                if (n <= 0) throw new EndOfStreamException(L.T("連線已關閉", "Connection closed"));
                 off += n; count -= n;
             }
         }
@@ -107,9 +107,9 @@ namespace RemoteControl
     }
 
     /// <summary>
-    /// 认证 + 加密通道。双方都用密码推导出的金钥 K 做挑战/回应，
-    /// 之后每则讯息都用 AES-256-CBC 加密 + HMAC-SHA256（含序号，防重放/篡改）。
-    /// 密码本身永远不会在网络上传送。
+    /// 認證 + 加密通道。雙方都用密碼推匯出的金鑰 K 做挑戰/回應，
+    /// 之後每則訊息都用 AES-256-CBC 加密 + HMAC-SHA256（含序號，防重放/篡改）。
+    /// 密碼本身永遠不會在網路上傳送。
     /// </summary>
     /// <summary>一條傳訊息的連線：RCClient 用加密的 SecureChannel，網頁版用 WebSocket。</summary>
     interface IChannel : IDisposable
@@ -141,7 +141,7 @@ namespace RemoteControl
             aesRecv = new AesCryptoServiceProvider(); aesRecv.Mode = CipherMode.CBC; aesRecv.Padding = PaddingMode.PKCS7;
         }
 
-        /// <summary>伺服端握手。密码错误时回传 null。</summary>
+        /// <summary>伺服端握手。密碼錯誤時回傳 null。</summary>
         public static SecureChannel ServerHandshake(TcpClient tcp, byte[] key, byte[] salt, int iterations)
         {
             NetworkStream ns = tcp.GetStream();
@@ -167,10 +167,10 @@ namespace RemoteControl
         {
             NetworkStream ns = tcp.GetStream();
             byte[] hello = Proto.ReadBytes(ns, 40);
-            if (!Proto.FixedEquals(hello, 0, Proto.Magic, 4)) throw new IOException(L.T("对方不是 Remote Control 主机（或版本不符）", "The other side is not a Remote Control host (or the version does not match)"));
+            if (!Proto.FixedEquals(hello, 0, Proto.Magic, 4)) throw new IOException(L.T("對方不是 Remote Control 主機（或版本不符）", "The other side is not a Remote Control host (or the version does not match)"));
             byte[] salt = new byte[16]; Buffer.BlockCopy(hello, 4, salt, 0, 16);
             int iterations = Proto.GetBE(hello, 20);
-            if (iterations < 10000 || iterations > 5000000) throw new IOException("主机参数异常");
+            if (iterations < 10000 || iterations > 5000000) throw new IOException("主機參數異常");
             byte[] sn = new byte[16]; Buffer.BlockCopy(hello, 24, sn, 0, 16);
 
             byte[] key = Proto.DeriveKey(password, salt, iterations);
@@ -183,9 +183,9 @@ namespace RemoteControl
 
             byte[] proofS;
             try { proofS = Proto.ReadBytes(ns, 32); }
-            catch (IOException) { throw new AuthException(L.T("密码错误（或此 IP 因多次输错被暂时封锁）", "Wrong password (or this IP is temporarily blocked after too many attempts)")); }
+            catch (IOException) { throw new AuthException(L.T("密碼錯誤（或此 IP 因多次輸錯被暫時封鎖）", "Wrong password (or this IP is temporarily blocked after too many attempts)")); }
             if (!Proto.FixedEquals(proofS, 0, Proto.Hmac(key, "auth-s", sn, cn), 32))
-                throw new AuthException(L.T("主机身份验证失败，可能遭到中间人攻击", "Host verification failed, possible man-in-the-middle attack"));
+                throw new AuthException(L.T("主機身份驗證失敗，可能遭到中間人攻擊", "Host verification failed, possible man-in-the-middle attack"));
             return new SecureChannel(tcp, ns, key, sn, cn, false);
         }
 
@@ -221,16 +221,16 @@ namespace RemoteControl
             }
         }
 
-        /// <summary>只由单一执行绪呼叫。</summary>
+        /// <summary>只由單一執行緒呼叫。</summary>
         public byte[] Receive()
         {
             byte[] hdr = Proto.ReadBytes(ns, 4);
             int total = Proto.GetBE(hdr, 0);
-            if (total < 16 + 16 + 32 || total > Proto.MaxMessage) throw new IOException("封包长度异常");
+            if (total < 16 + 16 + 32 || total > Proto.MaxMessage) throw new IOException("封包長度異常");
             byte[] packet = Proto.ReadBytes(ns, total);
             int body = total - 32;
             if (!Proto.FixedEquals(packet, body, Mac(recvMac, recvSeq, packet, 0, body), 32))
-                throw new IOException("封包验证失败");
+                throw new IOException("封包驗證失敗");
             recvSeq++;
             BytesReceived += total + 4;
             byte[] iv = new byte[16];
