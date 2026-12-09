@@ -12,15 +12,15 @@ namespace RemoteControl
     /// </summary>
     static class Theme
     {
-        public static readonly Color Window = Color.FromArgb(244, 243, 240);
+        public static readonly Color Window = Color.FromArgb(240, 241, 246);     // iOS 淺灰底（帶一點冷色）
         public static readonly Color Card = Color.White;
-        public static readonly Color Line = Color.FromArgb(224, 221, 215);
+        public static readonly Color Line = Color.FromArgb(220, 221, 228);
         public static readonly Color Text = Color.FromArgb(58, 62, 72);
-        public static readonly Color Muted = Color.FromArgb(124, 128, 138);
+        public static readonly Color Muted = Color.FromArgb(112, 114, 124);
         public static readonly Color Accent = Color.FromArgb(84, 98, 120);       // 深石板藍
         public static readonly Color AccentSoft = Color.FromArgb(226, 230, 237);
         public static readonly Color Green = Color.FromArgb(104, 156, 112);       // 低彩度的綠（開關「開」）
-        public static readonly Color Hover = Color.FromArgb(232, 230, 225);
+        public static readonly Color Hover = Color.FromArgb(228, 229, 236);
         public static readonly Color TermBack = Color.FromArgb(30, 32, 38);
 
         public static GraphicsPath Round(RectangleF r, float radius)
@@ -224,7 +224,28 @@ namespace RemoteControl
             TextBox tb = c as TextBox;
             if (tb != null) tb.BorderStyle = BorderStyle.None;
             ListBox lb = c as ListBox;
-            if (lb != null) lb.BorderStyle = BorderStyle.None;
+            if (lb != null)
+            {
+                lb.BorderStyle = BorderStyle.None;
+                // 選到的項目畫成淡色圓角，不用 Windows 的藍底
+                lb.DrawMode = DrawMode.OwnerDrawFixed;
+                lb.ItemHeight = Math.Max(lb.ItemHeight, lb.Font.Height + 8);
+                lb.DrawItem += delegate (object o, DrawItemEventArgs e)
+                {
+                    using (SolidBrush bg = new SolidBrush(lb.BackColor)) e.Graphics.FillRectangle(bg, e.Bounds);
+                    if (e.Index < 0) return;
+                    bool sel = (e.State & DrawItemState.Selected) != 0;
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    if (sel)
+                        using (GraphicsPath p = Theme.Round(new RectangleF(e.Bounds.X + 1, e.Bounds.Y + 1, e.Bounds.Width - 3, e.Bounds.Height - 2), 7))
+                        using (SolidBrush sb = new SolidBrush(lb.Focused ? Theme.AccentSoft : Color.FromArgb(234, 235, 240))) e.Graphics.FillPath(sb, p);
+                    Rectangle tr = new Rectangle(e.Bounds.X + 7, e.Bounds.Y, e.Bounds.Width - 10, e.Bounds.Height);
+                    TextRenderer.DrawText(e.Graphics, lb.GetItemText(lb.Items[e.Index]), lb.Font, tr, Theme.Text,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                };
+                lb.GotFocus += delegate { lb.Invalidate(); };
+                lb.LostFocus += delegate { lb.Invalidate(); };
+            }
             ComboBox cb = c as ComboBox;
             if (cb != null)
             {
@@ -384,9 +405,20 @@ namespace RemoteControl
         {
             if (!chk && !pressed && !hover) return;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            Color c = chk ? (hover ? Color.FromArgb(98, 113, 136) : Theme.Accent) : pressed ? Color.FromArgb(222, 219, 212) : Theme.Hover;
-            RectangleF r = new RectangleF(1, 1, it.Width - 2, it.Height - 2);
-            using (GraphicsPath p = Theme.Round(r, r.Height / 2)) using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, p);
+            RectangleF r = new RectangleF(1, 1, it.Width - 2, it.Height - 3);
+            if (chk)
+            {
+                using (GraphicsPath p = Theme.Round(r, r.Height / 2)) using (SolidBrush b = new SolidBrush(hover ? Color.FromArgb(98, 113, 136) : Theme.Accent)) g.FillPath(b, p);
+                return;
+            }
+            // 滑過 / 按下：一塊白色玻璃膠囊（細邊 + 淡陰影），按下時稍暗
+            using (GraphicsPath sp = Theme.Round(new RectangleF(r.X, r.Y + 1, r.Width, r.Height), r.Height / 2))
+            using (SolidBrush sb = new SolidBrush(Color.FromArgb(16, 0, 0, 0))) g.FillPath(sb, sp);
+            using (GraphicsPath p = Theme.Round(r, r.Height / 2))
+            {
+                using (SolidBrush b = new SolidBrush(pressed ? Color.FromArgb(236, 236, 240) : Color.White)) g.FillPath(b, p);
+                using (Pen pen = new Pen(Glass.Edge)) g.DrawPath(pen, p);
+            }
         }
     }
 
@@ -406,13 +438,20 @@ namespace RemoteControl
                 using (SolidBrush bg = new SolidBrush(Theme.Window)) g.FillRectangle(bg, all);
                 bool sel = e.Index == t.SelectedIndex;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                RectangleF r = new RectangleF(e.Bounds.X + 2, e.Bounds.Y + 3, e.Bounds.Width - 4, e.Bounds.Height - 5);
-                using (GraphicsPath p = Theme.Round(r, r.Height / 2))
+                RectangleF r = new RectangleF(e.Bounds.X + 2, e.Bounds.Y + 3, e.Bounds.Width - 4, e.Bounds.Height - 6);
+                // 像 iOS 的分段控制：選到的分頁是白色滑塊（淡陰影 + 細邊），其他只有灰色軌道
+                using (GraphicsPath tp = Theme.Round(r, r.Height / 2))
+                using (SolidBrush tb = new SolidBrush(sel ? Color.White : Color.FromArgb(226, 227, 234)))
                 {
-                    using (SolidBrush b = new SolidBrush(sel ? Theme.Accent : Theme.Hover)) g.FillPath(b, p);
+                    if (sel)
+                        using (GraphicsPath sp = Theme.Round(new RectangleF(r.X, r.Y + 1.5f, r.Width, r.Height), r.Height / 2))
+                        using (SolidBrush sb = new SolidBrush(Color.FromArgb(24, 0, 0, 0))) g.FillPath(sb, sp);
+                    g.FillPath(tb, tp);
+                    if (sel) using (Pen ep = new Pen(Glass.Edge)) g.DrawPath(ep, tp);
                 }
-                TextRenderer.DrawText(g, t.TabPages[e.Index].Text, t.Font, Rectangle.Round(r), sel ? Color.White : Theme.Text,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                using (Font tf = new Font(t.Font, sel ? FontStyle.Bold : FontStyle.Regular))
+                    TextRenderer.DrawText(g, t.TabPages[e.Index].Text, tf, Rectangle.Round(r), sel ? Glass.Foreground : Theme.Muted,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             };
         }
     }

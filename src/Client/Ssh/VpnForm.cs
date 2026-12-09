@@ -9,12 +9,30 @@ using System.Windows.Forms;
 namespace RemoteControl
 {
     /// <summary>VPN 設定：選擇這台電腦用哪個 VPN App（可以有好幾個），以及怎麼自動連線 / 中斷。</summary>
-    class VpnForm : Form
+    class VpnForm : Form, IGlassBackdrop
     {
-        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); Theme.Roundify(this); ArgVisibility(); base.OnLoad(e); }
+        protected override void OnLoad(EventArgs e)
+        {
+            Dpi.FitForm(this, new SizeF(9F, 20F)); Theme.Roundify(this); ArgVisibility();
+            foreach (Control c in Controls) if (c is Label) { c.BackColor = Color.Transparent; if (c != state) c.ForeColor = c == hint ? Glass.Muted : Glass.Foreground; }
+            base.OnLoad(e);
+        }
+
+        // Liquid Glass：彩色底 + 一塊玻璃卡片
+        public void PaintBackdrop(Graphics g)
+        {
+            Rectangle cr = ClientRectangle;
+            Glass.PaintBackground(g, cr);
+            float k = cr.Width / 720f;
+            Control okB = AcceptButton as Control;
+            float bottom = okB != null ? okB.Top - 10 * k : 410 * k;
+            Glass.DrawPane(g, new RectangleF(5 * k, 4 * k, cr.Width - 10 * k, bottom - 4 * k), 20 * k, 150);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { PaintBackdrop(e.Graphics); }
 
         readonly ListBox list = new ListBox();
-        readonly ComboBox kind = new ComboBox();
+        readonly ComboBox kind = new FlatCombo();
         readonly TextBox name = new TextBox(), app = new TextBox(), arg = new TextBox(), match = new TextBox(), conn = new TextBox(), disc = new TextBox();
         readonly Label argLabel = new Label(), state = new Label(), hint = new Label();
         readonly Button browse = Theme.MakeButton("", false), pickNic = Theme.MakeButton("", false), test, testOff, openApp;
@@ -30,11 +48,12 @@ namespace RemoteControl
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Microsoft JhengHei UI", 9f);
-            BackColor = Theme.Window;
+            BackColor = Color.FromArgb(232, 236, 244);
+            DoubleBuffered = true;
             ClientSize = new Size(720, 470);
 
             Label ll = new Label(); ll.Text = L.T("這台電腦的 VPN：", "VPNs on this PC:"); ll.SetBounds(14, 12, 200, 20); Controls.Add(ll);
-            list.SetBounds(14, 34, 190, 340); list.IntegralHeight = false; list.BorderStyle = BorderStyle.FixedSingle; Controls.Add(list);
+            list.SetBounds(14, 34, 190, 340); list.IntegralHeight = false; Controls.Add(list);
             Button addB = Theme.MakeButton(L.T("新增", "Add"), false); addB.SetBounds(14, 382, 92, 30); Controls.Add(addB);
             Button delB = Theme.MakeButton(L.T("刪除", "Delete"), false); delB.SetBounds(112, 382, 92, 30); Controls.Add(delB);
 

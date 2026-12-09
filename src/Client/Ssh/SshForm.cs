@@ -181,7 +181,7 @@ namespace RemoteControl
         void NewSession()
         {
             SshSite site; string pw;
-            using (SshConnectForm f = new SshConnectForm())
+            using (SshConnectForm f = new SshConnectForm(tabs.TabCount == 0))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) { if (tabs.TabCount == 0) Close(); return; }
                 site = f.ChosenSite; pw = f.PasswordText;
@@ -240,21 +240,46 @@ namespace RemoteControl
     // 連線對話框
     // ==========================================================================
 
-    class SshConnectForm : Form
+    class SshConnectForm : Form, IGlassBackdrop
     {
-        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); Theme.Roundify(this); base.OnLoad(e); }
+        protected override void OnLoad(EventArgs e)
+        {
+            Dpi.FitForm(this, new SizeF(9F, 20F));
+            Theme.Roundify(this);
+            foreach (Control c in Controls)
+                if (c is Label && c != status) { c.BackColor = Color.Transparent; c.ForeColor = Glass.Muted; }
+            status.BackColor = Color.Transparent;
+            base.OnLoad(e);
+        }
+
+        const int DesignW = 624, DesignH = 512;
+        readonly SegmentedSwitch mode;
+
+        // Liquid Glass：彩色底 + 一塊玻璃卡片放所有欄位
+        public void PaintBackdrop(Graphics g)
+        {
+            Rectangle cr = ClientRectangle;
+            Glass.PaintBackground(g, cr);
+            float k = cr.Width / (float)DesignW;
+            Glass.DrawPane(g, new RectangleF(10 * k, 68 * k, (DesignW - 20) * k, 382 * k), 24 * k, 150);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { PaintBackdrop(e.Graphics); }
 
         readonly ListBox list = new ListBox();
         readonly TextBox name = new TextBox(), host = new TextBox(), port = new TextBox(), user = new TextBox(), pw = new TextBox();
         readonly CheckBox remember = new ToggleSwitch(), autoOff = new ToggleSwitch();
-        readonly ComboBox vpnBox = new ComboBox();
+        readonly ComboBox vpnBox = new FlatCombo();
         readonly Label status = new Label();
         readonly List<SshSite> sites;
         bool syncing;
         public SshSite ChosenSite;
         public string PasswordText;
 
-        public SshConnectForm()
+        public SshConnectForm() : this(false) { }
+
+        /// <param name="showSwitch">最上面顯示「電腦 | Linux」滑桿（滑回電腦 = 回到遠端桌面的連線畫面）</param>
+        public SshConnectForm(bool showSwitch)
         {
             Text = L.T("連線到 Linux（SSH）", "Connect to Linux (SSH)");
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -262,30 +287,44 @@ namespace RemoteControl
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Microsoft YaHei UI", 9f);
-            ClientSize = new Size(600, 410);
-            BackColor = Theme.Window;
+            ClientSize = new Size(DesignW, DesignH);
+            BackColor = Color.FromArgb(232, 236, 244);
+            DoubleBuffered = true;
 
-            Label ll = new Label(); ll.Text = L.T("已儲存的連線：", "Saved sessions:"); ll.SetBounds(12, 12, 200, 20); Controls.Add(ll);
-            list.SetBounds(12, 34, 200, 290); list.IntegralHeight = false; Controls.Add(list);
-            Button addB = Theme.MakeButton(L.T("新增", "New"), false); addB.SetBounds(12, 332, 97, 30); Controls.Add(addB);
-            Button delB = Theme.MakeButton(L.T("刪除", "Delete"), false); delB.SetBounds(115, 332, 97, 30); Controls.Add(delB);
+            mode = new SegmentedSwitch(new string[] { L.T("電腦", "PC"), "Linux" }, new string[] { "\uE7F4", "\uE756" });
+            mode.Font = new Font("Microsoft YaHei UI", 10f);
+            mode.SetBounds((DesignW - 240) / 2, 18, 240, 38);
+            mode.SetIndexNow(1);
+            mode.SlideFinished += delegate { if (mode.SelectedIndex == 0) DialogResult = DialogResult.Abort; };
+            if (showSwitch) Controls.Add(mode);
+            else
+            {
+                Label title = new Label(); title.Text = L.T("新增 Linux 連線", "New Linux session");
+                title.Font = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold); title.ForeColor = Glass.Foreground; title.BackColor = Color.Transparent;
+                title.SetBounds(24, 24, 300, 30); Controls.Add(title);
+            }
 
-            int x = 230, lx = 230, bx = 330, w = 215;
-            Row(L.T("名稱：", "Name:"), name, 34, lx, bx, w);
-            Row(L.T("主機位址：", "Host:"), host, 68, lx, bx, w);
-            Row(L.T("埠：", "Port:"), port, 102, lx, bx, 70);
-            Row(L.T("帳號：", "Username:"), user, 136, lx, bx, w);
-            Row(L.T("密碼：", "Password:"), pw, 170, lx, bx, w);
+            Label ll = new Label(); ll.Text = L.T("已儲存的連線：", "Saved sessions:"); ll.SetBounds(24, 88, 200, 20); Controls.Add(ll);
+            list.SetBounds(24, 110, 200, 290); list.IntegralHeight = false; Controls.Add(list);
+            Button addB = Theme.MakeButton(L.T("新增", "New"), false); addB.SetBounds(24, 408, 97, 30); Controls.Add(addB);
+            Button delB = Theme.MakeButton(L.T("刪除", "Delete"), false); delB.SetBounds(127, 408, 97, 30); Controls.Add(delB);
+
+            int x = 242, lx = 242, bx = 342, w = 255;
+            Row(L.T("名稱：", "Name:"), name, 108, lx, bx, w);
+            Row(L.T("主機位址：", "Host:"), host, 146, lx, bx, w);
+            Row(L.T("埠：", "Port:"), port, 184, lx, bx, 70);
+            Row(L.T("帳號：", "Username:"), user, 222, lx, bx, w);
+            Row(L.T("密碼：", "Password:"), pw, 260, lx, bx, w);
             pw.UseSystemPasswordChar = true;
             remember.Text = L.T("記住密碼（加密存在這台電腦）", "Remember password (encrypted on this PC)");
-            remember.SetBounds(bx, 202, 250, 26); remember.AutoSize = true; Controls.Add(remember);
+            remember.SetBounds(bx, 296, 250, 26); remember.AutoSize = true; Controls.Add(remember);
 
-            Label vl = new Label(); vl.Text = "VPN："; vl.SetBounds(lx, 243, bx - lx - 4, 20); Controls.Add(vl);
-            vpnBox.DropDownStyle = ComboBoxStyle.DropDownList; vpnBox.FlatStyle = FlatStyle.Flat; vpnBox.SetBounds(bx, 240, 150, 24); Controls.Add(vpnBox);
-            Button vpnSet = Theme.MakeButton(L.T("VPN 設定…", "VPN settings..."), false); vpnSet.SetBounds(bx + 156, 238, 100, 28); Controls.Add(vpnSet);
+            Label vl = new Label(); vl.Text = "VPN："; vl.SetBounds(lx, 340, bx - lx - 4, 20); Controls.Add(vl);
+            vpnBox.DropDownStyle = ComboBoxStyle.DropDownList; vpnBox.FlatStyle = FlatStyle.Flat; vpnBox.SetBounds(bx, 334, 150, 30); Controls.Add(vpnBox);
+            Button vpnSet = Theme.MakeButton(L.T("VPN 設定…", "VPN settings..."), false); vpnSet.SetBounds(bx + 156, 334, 100, 30); Controls.Add(vpnSet);
             new ToolTip().SetToolTip(vpnBox, L.T("連線前要先連上哪個 VPN（例如學校、公司的 VPN）。沒連會自動幫你連。", "Which VPN must be up before connecting (school / company). It's connected for you if needed."));
             autoOff.Text = L.T("連線都結束後自動中斷 VPN", "Disconnect the VPN when done");
-            autoOff.SetBounds(bx, 272, 250, 26); autoOff.AutoSize = true; Controls.Add(autoOff);
+            autoOff.SetBounds(bx, 372, 250, 26); autoOff.AutoSize = true; Controls.Add(autoOff);
             new ToolTip().SetToolTip(autoOff, L.T("只會中斷由本程式幫你連上的 VPN；你自己先連好的不會動。", "Only a VPN this program connected is disconnected; one you connected yourself is left alone."));
             vpnBox.SelectedIndexChanged += delegate
             {
@@ -300,10 +339,10 @@ namespace RemoteControl
                 ShowSel();
             };
             FillVpns();
-            status.SetBounds(x, 306, 350, 34); status.ForeColor = Color.Firebrick; Controls.Add(status);
+            status.SetBounds(x, 404, 360, 40); status.ForeColor = Color.Firebrick; Controls.Add(status);
 
-            Button go = Theme.MakeButton(L.T("連線", "Connect"), true); go.SetBounds(396, 362, 92, 34); Controls.Add(go);
-            Button cancel = Theme.MakeButton(L.T("取消", "Cancel"), false); cancel.SetBounds(496, 362, 92, 34); cancel.DialogResult = DialogResult.Cancel; Controls.Add(cancel);
+            Button go = Theme.MakeButton(L.T("連線", "Connect"), true); go.SetBounds(DesignW - 22 - 100 - 108, 462, 100, 36); Controls.Add(go);
+            Button cancel = Theme.MakeButton(L.T("取消", "Cancel"), false); cancel.SetBounds(DesignW - 22 - 100, 462, 100, 36); cancel.DialogResult = DialogResult.Cancel; Controls.Add(cancel);
             AcceptButton = go; CancelButton = cancel;
 
             sites = SshStore.Load();
@@ -332,8 +371,8 @@ namespace RemoteControl
 
         void Row(string label, TextBox box, int y, int lx, int bx, int w)
         {
-            Label l = new Label(); l.Text = label; l.SetBounds(lx, y + 3, bx - lx - 4, 20); Controls.Add(l);
-            box.SetBounds(bx, y, w, 24); Controls.Add(box);
+            Label l = new Label(); l.Text = label; l.SetBounds(lx, y + 6, bx - lx - 4, 20); Controls.Add(l);
+            box.SetBounds(bx, y, w, 30); Controls.Add(box);
         }
 
         void FillVpns()
