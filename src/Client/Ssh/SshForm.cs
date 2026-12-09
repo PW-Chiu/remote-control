@@ -260,8 +260,10 @@ namespace RemoteControl
         {
             Rectangle cr = ClientRectangle;
             Glass.PaintBackground(g, cr);
-            float k = cr.Width / (float)DesignW;
-            Glass.DrawPane(g, new RectangleF(10 * k, 68 * k, (DesignW - 20) * k, 382 * k), 24 * k, 150);
+            float kx = cr.Width / (float)DesignW, ky = cr.Height / (float)DesignH;
+            Control okB = AcceptButton as Control;
+            float top = 68 * ky, bottom = okB != null ? okB.Top - 12 * ky : 450 * ky;
+            Glass.DrawPane(g, new RectangleF(10 * kx, top, cr.Width - 20 * kx, bottom - top), 24 * Math.Min(kx, ky), 150);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e) { PaintBackdrop(e.Graphics); }

@@ -23,7 +23,7 @@ namespace RemoteControl
         {
             Rectangle cr = ClientRectangle;
             Glass.PaintBackground(g, cr);
-            float k = cr.Width / 720f;
+            float k = Math.Min(cr.Width / 720f, cr.Height / 470f);
             Control okB = AcceptButton as Control;
             float bottom = okB != null ? okB.Top - 10 * k : 410 * k;
             Glass.DrawPane(g, new RectangleF(5 * k, 4 * k, cr.Width - 10 * k, bottom - 4 * k), 20 * k, 150);

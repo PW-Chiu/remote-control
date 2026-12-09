@@ -150,8 +150,10 @@ namespace RemoteControl
         {
             Rectangle cr = ClientRectangle;
             Glass.PaintBackground(g, cr);
-            float k = cr.Width / (float)DesignW;
-            Glass.DrawPane(g, new RectangleF(20 * k, 76 * k, (DesignW - 40) * k, 334 * k), 26 * k, 150);
+            // 視窗可能橫向、直向放大的比例不同（高 DPI、英文字比較長）：卡片跟著實際的滑桿和按鈕位置
+            float kx = cr.Width / (float)DesignW, ky = cr.Height / (float)DesignH;
+            float top = mode.Bottom + 18 * ky, bottom = go.Top - 28 * ky;
+            Glass.DrawPane(g, new RectangleF(20 * kx, top, cr.Width - 40 * kx, bottom - top), 26 * Math.Min(kx, ky), 150);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e) { PaintBackdrop(e.Graphics); }
