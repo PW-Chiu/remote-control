@@ -261,7 +261,8 @@ namespace RemoteControl
 
         void ShowSel()
         {
-            int i = list.SelectedIndex; if (i < 0) return;
+            // 更新清單顯示文字（EditSel）時也會觸發選取變更：這時不能重新載入欄位，否則會把剛輸入的密碼清掉
+            int i = list.SelectedIndex; if (i < 0 || syncing) return;
             syncing = true;
             SshSite s = sites[i];
             name.Text = s.Name; host.Text = s.Host; port.Text = s.Port.ToString(); user.Text = s.User;
