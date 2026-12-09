@@ -80,13 +80,15 @@ namespace RemoteControl
                 string to = Join(cwd, e.Label);
                 Run(L.T("改名", "Renaming"), delegate { sftp.RenameFile(f.FullName, to); }, true);
             };
-            view.DragEnter += delegate (object o, DragEventArgs e) { e.Effect = sftp != null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; };
+            view.DragEnter += delegate (object o, DragEventArgs e) { e.Effect = sftp != null && !draggingOut && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; };
             view.DragDrop += delegate (object o, DragEventArgs e)
             {
                 string[] paths = e.Data.GetData(DataFormats.FileDrop) as string[];
                 if (paths != null) Upload(paths, cwd);
             };
             view.ContextMenuStrip = BuildMenu();
+            // 把檔案/資料夾拖到桌面或任何資料夾 = 下載（放開滑鼠時才真正下載）
+            view.ItemDrag += delegate (object o, ItemDragEventArgs e) { if (e.Button == MouseButtons.Left) DragOut(); };
 
             Panel bottom = new Panel(); bottom.Dock = DockStyle.Bottom; bottom.Height = 42;
             status.Dock = DockStyle.Fill; status.TextAlign = ContentAlignment.MiddleLeft; status.AutoEllipsis = true;
@@ -147,6 +149,7 @@ namespace RemoteControl
 
         public void Attach(SftpClient c)
         {
+            ThreadPool.QueueUserWorkItem(delegate { CleanDragTemp(); });
             Detach();
             sftp = c;
             cancel = false;
@@ -400,6 +403,99 @@ namespace RemoteControl
                 });
             }
             try { File.SetLastWriteTime(local, c.GetLastWriteTime(remote)); } catch { }
+        }
+
+        // ===== 拖出去下載 =====
+
+        bool draggingOut;
+
+        /// <summary>
+        /// 拖曳用的資料：拖曳途中先給檔案總管「暫存資料夾裡的同名空白項目」（它要先看到檔案清單才肯接受），
+        /// 放開滑鼠時才真正把遠端檔案下載進這些暫存路徑，再讓檔案總管複製到放下的位置（桌面、任何資料夾都可以）。
+        /// </summary>
+        class LazyDrop : DataObject
+        {
+            public Func<bool> Fetch;      // 下載到 Paths；成功回傳 true
+            public string[] Paths;
+            bool done, ok;
+            public LazyDrop(string[] paths) { Paths = paths; SetData(DataFormats.FileDrop, paths); }
+            public override object GetData(string format, bool autoConvert)
+            {
+                if (format == DataFormats.FileDrop || format == "FileNameW" || format == "FileName")
+                {
+                    // 放開滑鼠（真的放下）時才下載；拖曳途中只回傳路徑
+                    if (!done && (Control.MouseButtons & MouseButtons.Left) == 0) { done = true; ok = Fetch(); }
+                    if (done && !ok) return null;
+                    if (format == DataFormats.FileDrop) return Paths;
+                    return Paths.Length > 0 ? Paths[0] : null;
+                }
+                return base.GetData(format, autoConvert);
+            }
+        }
+
+        static string DragTempRoot { get { return Path.Combine(Path.GetTempPath(), "RemoteControl-ssh", "drag"); } }
+
+        // 清掉一天以前留下的拖曳暫存檔
+        static void CleanDragTemp()
+        {
+            try
+            {
+                if (!Directory.Exists(DragTempRoot)) return;
+                foreach (string d in Directory.GetDirectories(DragTempRoot))
+                    if (Directory.GetCreationTime(d) < DateTime.Now.AddDays(-1)) { try { Directory.Delete(d, true); } catch { } }
+            }
+            catch { }
+        }
+
+        void DragOut()
+        {
+            List<ISftpFile> sel = Selected();
+            if (sel.Count == 0 || sftp == null) return;
+            SftpClient c = sftp;
+            // 先在暫存資料夾建立同名的空白檔案/資料夾，讓檔案總管在拖曳途中就看得到要放哪些項目
+            string dir = Path.Combine(DragTempRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss-") + Guid.NewGuid().ToString("N").Substring(0, 6));
+            string[] paths = new string[sel.Count];
+            try
+            {
+                Directory.CreateDirectory(dir);
+                for (int i = 0; i < sel.Count; i++)
+                {
+                    paths[i] = Path.Combine(dir, SafeLocalName(sel[i].Name));
+                    if (IsDir(sel[i])) Directory.CreateDirectory(paths[i]);
+                    else File.WriteAllBytes(paths[i], new byte[0]);
+                }
+            }
+            catch (Exception ex) { SetStatus(L.T("無法建立暫存檔：", "Cannot create temp files: ") + ex.Message, true); return; }
+            LazyDrop data = new LazyDrop(paths);
+            data.Fetch = delegate
+            {
+                string err = null;
+                int count = 0;
+                ManualResetEvent finished = new ManualResetEvent(false);
+                BlockingCollection<Action> q = jobs;
+                if (q == null || q.IsAddingCompleted) return false;
+                try
+                {
+                    q.Add(delegate
+                    {
+                        try { for (int i = 0; i < sel.Count; i++) count += DownloadAny(c, sel[i], paths[i]); }
+                        catch (Exception ex) { err = ex.Message; }
+                        finally { finished.Set(); }
+                    });
+                }
+                catch (InvalidOperationException) { return false; }
+                // 下載時讓畫面（進度列）繼續更新
+                SetStatus(L.T("下載中（拖曳）…", "Downloading (drag)..."));
+                while (!finished.WaitOne(50)) Application.DoEvents();
+                Application.DoEvents();   // 先把排隊中的進度更新跑完，下面的完成訊息才不會被蓋掉
+                progress.Visible = false;
+                if (err != null) { SetStatus(L.T("下載失敗：", "Download failed: ") + err, true); return false; }
+                SetStatus(L.T("已下載 ", "Downloaded ") + count + L.T(" 個檔案（拖曳）", " files (drag)"));
+                return true;
+            };
+            draggingOut = true;
+            try { view.DoDragDrop(data, DragDropEffects.Copy); }
+            finally { draggingOut = false; }
         }
 
         static string lastFolder;

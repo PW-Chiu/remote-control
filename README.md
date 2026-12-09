@@ -237,7 +237,7 @@ Connect to any Linux machine you have an SSH account on — nothing is installed
 
 **File panel (left, SFTP)**:
 - Double-click a folder to open it; double-click a file to open a copy with its Windows program (view only — upload it again if you change it).
-- **Upload**: drag files or folders from Explorer onto the list, or click "Upload". **Download**: select items → "Download" (folders are downloaded with everything inside).
+- **Upload**: drag files or folders from Explorer onto the list, or click "Upload". **Download**: drag files or folders straight onto the desktop or any folder (the download starts when you release the mouse), or select items → "Download" (folders are downloaded with everything inside).
 - New folder, rename (F2), delete (Del, asks first, cannot be undone), copy path, "cd here in terminal" are in the right-click menu.
 - "**Follow**" (on by default): the file panel follows the terminal's current folder when you `cd`.
 
