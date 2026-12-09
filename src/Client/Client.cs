@@ -57,6 +57,7 @@ namespace RemoteControl
                 {
                     DialogResult r = cf.ShowDialog();
                     if (r == DialogResult.Retry) continue;     // 切換語言：重新開啟連線視窗
+                    if (r == DialogResult.Yes) { SshForm.Run(); continue; }   // 連 Linux（SSH）
                     if (r != DialogResult.OK) return;
                     ch = cf.Channel; addr = cf.Address; quality = cf.Quality;
                     privacy = cf.Privacy; offOnExit = cf.OffOnExit;
@@ -214,6 +215,13 @@ namespace RemoteControl
             langLink.Location = new Point(15, 290); langLink.AutoSize = true;
             langLink.LinkClicked += delegate { L.Set(!L.En); DialogResult = DialogResult.Retry; };
             Controls.Add(langLink);
+
+            // 連 Linux（SSH）：終端機 + 檔案欄
+            LinkLabel sshLink = new LinkLabel();
+            sshLink.Text = L.T("連 Linux（SSH）…", "Linux (SSH)...");
+            sshLink.Location = new Point(90, 290); sshLink.AutoSize = true;
+            sshLink.LinkClicked += delegate { DialogResult = DialogResult.Yes; };
+            Controls.Add(sshLink);
 
             hosts = ClientSettings.LoadHosts(lastAddr);
             if (hosts.Count == 0) { HostEntry e = new HostEntry(); e.Name = L.T("新电脑", "New PC"); hosts.Add(e); }

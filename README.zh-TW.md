@@ -10,7 +10,7 @@
 | `RCClient.exe` | **控制端** | 需要時才打開，輸入 IP + 密碼就連線 |
 | 網頁版 | iPad / 手機 | 不用裝 App，用 Safari 打開被控端的網址即可（需 Tailscale） |
 
-主要功能：DXGI 顯示卡擷取畫面、加密連線、兩台電腦互相複製貼上文字、檔案傳輸、遠端麥克風、隱私模式（被控端黑屏）、斷線後黑屏待命、網路慢時自動降解析度、喚醒時用相機連拍、挑正臉照片傳 Telegram 通知、中文 / English 介面切換。
+主要功能：DXGI 顯示卡擷取畫面、加密連線、兩台電腦互相複製貼上文字、檔案傳輸、遠端麥克風、隱私模式（被控端黑屏）、斷線後黑屏待命、網路慢時自動降解析度、喚醒時用相機連拍、挑正臉照片傳 Telegram 通知、**連 Linux（SSH，類似 MobaXterm：左邊檔案欄、右邊終端機）**、中文 / English 介面切換。
 
 > 系統需求：Windows 10 / 11（.NET Framework 4.8，Windows 10 1903 以後內建）。隱私模式需要 Windows 10 2004 以上。
 
@@ -243,6 +243,30 @@ powercfg /requests
 - 不支援 Ctrl+Alt+Del、遠端聲音播放到控制端。
 - 畫面用 JPEG 差異傳輸，適合一般操作，不適合看影片、玩遊戲。
 
+## 連 Linux（SSH）：檔案欄 + 終端機
+可以連到任何你有 SSH 帳號的 Linux 電腦，Linux 那邊不用安裝任何東西。視窗用法類似 MobaXterm：**左邊是檔案欄、右邊是終端機**，每個連線一個分頁。
+
+1. 在 RCClient 連線視窗下方點「**連 Linux（SSH）…**」。
+2. 輸入主機位址、埠（通常是 22）、帳號、密碼。勾「記住密碼」會用 Windows DPAPI 加密存在這台電腦（只有你的 Windows 帳號解得開）。存過的連線會出現在左邊清單。
+3. 第一次連線會請你確認主機的金鑰指紋；之後若指紋改變會跳出警告（可能是主機重灌，也可能有人冒充主機）。
+
+**終端機（右邊）**：完整的 xterm-256color 終端機，支援顏色、中文寬字元、`vim`、`htop`、`nano`、`less`，全螢幕程式也能用滑鼠。
+- 用滑鼠選取文字就會自動複製；按右鍵有「複製 / 貼上 / 字放大 / 字縮小」。也可以用 Ctrl+Shift+C / Ctrl+Shift+V；Ctrl+C 會送給 Linux（中斷程式）。
+- 滑鼠滾輪或 Shift+PgUp/PgDn 往回看（保留 5000 行）；Ctrl+滾輪 或 Ctrl+= / Ctrl+- 調整字型大小。
+- 點進終端機時，輸入法會自動切成英文模式；要打中文按 Shift 切換。
+- 連線結束後，在終端機按 Enter（或按上方「重新連線」）就會重新連線。Ctrl+Shift+T 開新分頁，Ctrl+Tab 切換分頁。
+
+**檔案欄（左邊，SFTP）**：
+- 雙擊資料夾進入；雙擊檔案會下載一份暫存並用 Windows 對應的程式開啟（只是查看，修改後要再上傳）。
+- **上傳**：從檔案總管把檔案或資料夾拖進清單，或按「上傳」。**下載**：選取後按「下載」（資料夾會連同裡面的檔案一起下載）。
+- 右鍵選單有：新資料夾、改名（F2）、刪除（Del，會先確認，刪除後無法復原）、複製路徑、「終端機切換到這個資料夾」。
+- 「**跟隨**」（預設開啟）：你在終端機 `cd` 到哪裡，檔案欄就自動跟到哪裡。
+
+**學校 / 公司 VPN（FortiClient）**：如果那台 Linux 只有在學校或實驗室網路裡才連得到，要先連 VPN。RCClient 有半自動整合 FortiClient VPN：
+- 連不到主機、VPN 又還沒連時，RCClient 會**自動幫你打開 FortiClient**；你在 FortiClient 按「連線」，VPN 連上後 RCClient 會自動繼續登入。
+- 視窗最下方會顯示 VPN 狀態。按「**中斷 VPN**」會自動幫你按 FortiClient 的「中斷連接」（FortiClient 免費版沒有命令列，所以由 RCClient 操作它的視窗）。
+- VPN 密碼只存在 FortiClient 裡，RCClient 不會讀取。
+
 ## 介面語言（中文 / English）
 - **被控端**：右下角圖示 →「語言 / Language」→ 選「中文」或「English」，選單立即切換。
 - **控制端**：連線視窗左下角按「English」或「中文」。
@@ -263,3 +287,5 @@ Remove-Item "$env:LOCALAPPDATA\RemoteControl" -Recurse -Force
 ## 授權
 
 [MIT License](LICENSE)
+
+連 Linux（SSH）功能使用 [SSH.NET](https://github.com/sshnet/SSH.NET) 2023.0.0（`Renci.SshNet.dll`，MIT 授權，見 Client 資料夾裡的 `SSH.NET-LICENSE.txt`）。

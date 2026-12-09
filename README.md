@@ -10,7 +10,7 @@ A small AnyDesk-style remote desktop made of just two programs. **No runtime to 
 | `RCClient.exe` | **Your PC** (the controller) | Open it when needed, enter IP + password and connect |
 | Web client | iPad / phone | No app needed: open the remote PC's address in Safari (requires Tailscale) |
 
-Features: GPU screen capture (DXGI), encrypted connection, copy & paste text between the PCs, file transfer, remote microphone, privacy mode (remote screen goes black), black-screen standby after disconnect, automatic lower resolution on slow networks, wake alerts via Telegram with a face-picked camera photo, Chinese / English UI.
+Features: GPU screen capture (DXGI), encrypted connection, copy & paste text between the PCs, file transfer, remote microphone, privacy mode (remote screen goes black), black-screen standby after disconnect, automatic lower resolution on slow networks, wake alerts via Telegram with a face-picked camera photo, **Linux SSH sessions (MobaXterm-style: file panel + terminal)**, Chinese / English UI.
 
 > Requirements: Windows 10 / 11 (.NET Framework 4.8, built in since Windows 10 1903). Privacy mode needs Windows 10 2004 or later.
 
@@ -222,6 +222,30 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 - Install the free [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) on the remote PC (run `VBCABLE_Setup_x64.exe` as administrator → Install Driver → restart).
 - After connecting, switch the toolbar's "Mic: OFF" to "ON"; the remote PC switches its default microphone to "CABLE Output" automatically and switches back when you turn it off or disconnect.
 
+## Linux (SSH): file panel + terminal
+Connect to any Linux machine you have an SSH account on — nothing is installed on the Linux side. The window works like MobaXterm: **files on the left, terminal on the right**, one tab per connection.
+
+1. In the RCClient connect window, click "**Linux (SSH)...**" at the bottom.
+2. Enter host, port (usually 22), username and password. Tick "Remember password" to store it encrypted (Windows DPAPI) on this PC only. Saved sessions appear in the list on the left.
+3. The first time you connect, you are asked to confirm the host's key fingerprint. If it ever changes, you get a warning (the host may have been reinstalled, or someone may be impersonating it).
+
+**Terminal (right)**: full xterm-256color terminal — colors, Chinese / wide characters, `vim`, `htop`, `nano`, `less`, mouse in full-screen programs.
+- Select text with the mouse = copied automatically. Right-click for Copy / Paste / larger / smaller text. Ctrl+Shift+C / Ctrl+Shift+V also work; Ctrl+C is sent to Linux (interrupt).
+- Mouse wheel or Shift+PgUp/PgDn scrolls back (5,000 lines). Ctrl+wheel or Ctrl+= / Ctrl+- changes the font size.
+- The input method switches to English mode when you click into the terminal; press Shift to type Chinese.
+- When the connection ends, press Enter in the terminal (or "Reconnect") to reconnect. Ctrl+Shift+T opens a new tab; Ctrl+Tab switches tabs.
+
+**File panel (left, SFTP)**:
+- Double-click a folder to open it; double-click a file to open a copy with its Windows program (view only — upload it again if you change it).
+- **Upload**: drag files or folders from Explorer onto the list, or click "Upload". **Download**: select items → "Download" (folders are downloaded with everything inside).
+- New folder, rename (F2), delete (Del, asks first, cannot be undone), copy path, "cd here in terminal" are in the right-click menu.
+- "**Follow**" (on by default): the file panel follows the terminal's current folder when you `cd`.
+
+**School / company VPN (FortiClient)**: if the Linux machine is only reachable from the campus or lab network, connect the VPN first. RCClient helps with FortiClient VPN:
+- If the host cannot be reached and the VPN is not connected, RCClient **opens FortiClient for you**; click "Connect" there and RCClient continues signing in automatically once the VPN is up.
+- The bottom status bar shows the VPN state. "**Disconnect VPN**" presses FortiClient's Disconnect button for you (FortiClient's free version has no command line, so RCClient drives its window).
+- Your VPN password stays in FortiClient; RCClient never reads it.
+
 ## Interface language (Chinese / English)
 - **Host**: tray icon → "語言 / Language" → choose "中文" or "English"; the menu switches immediately.
 - **Client**: click "English" or "中文" at the bottom-left of the connect window.
@@ -263,3 +287,5 @@ Remove-Item "$env:LOCALAPPDATA\RemoteControl" -Recurse -Force
 ## License
 
 [MIT License](LICENSE)
+
+The Linux (SSH) feature uses [SSH.NET](https://github.com/sshnet/SSH.NET) 2023.0.0 (`Renci.SshNet.dll`, MIT license, see `SSH.NET-LICENSE.txt` in the Client folder).

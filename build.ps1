@@ -20,8 +20,10 @@ $common = '/nologo', '/optimize+', '/target:winexe', '/platform:anycpu', '/codep
 
 & $csc @common @refs "/out:$hostOut\RCHost.exe" "/resource:$root\src\Web\web.html,web.html" "/resource:$root\assets\web-icon.png,web-icon.png" "$root\src\Host\WebServer.cs" "$root\src\Common\Lang.cs" "$root\src\Common\Protocol.cs" "$root\src\Common\FileTransfer.cs" "$root\src\Common\Audio.cs" "$root\src\Host\Host.cs" "$root\src\Host\Privacy.cs" "$root\src\Host\Tray.cs" "$root\src\Host\Standby.cs" "$root\src\Host\Autostart.cs" "$root\src\Host\MicSwitch.cs" "$root\src\Host\Caret.cs" "$root\src\Host\Dxgi.cs" "$root\src\Host\CursorImage.cs" "$root\src\Host\Camera.cs" "$root\src\Host\Face.cs" "$root\src\Host\Telegram.cs" @uia @winrt
 if ($LASTEXITCODE -ne 0) { throw 'RCHost 编译失败' }
-& $csc @common @refs "/out:$clientOut\RCClient.exe" "$root\src\Common\Lang.cs" "$root\src\Common\Protocol.cs" "$root\src\Common\FileTransfer.cs" "$root\src\Common\Audio.cs" "$root\src\Client\Client.cs"
+& $csc @common @refs "/out:$clientOut\RCClient.exe" "$root\src\Common\Lang.cs" "$root\src\Common\Protocol.cs" "$root\src\Common\FileTransfer.cs" "$root\src\Common\Audio.cs" "$root\src\Client\Client.cs" "$root\src\Client\Ssh\Terminal.cs" "$root\src\Client\Ssh\Vpn.cs" "$root\src\Client\Ssh\SshSites.cs" "$root\src\Client\Ssh\SftpPanel.cs" "$root\src\Client\Ssh\SshForm.cs" "/r:$root\lib\SshNet\Renci.SshNet.dll" /r:Accessibility.dll
 if ($LASTEXITCODE -ne 0) { throw 'RCClient 编译失败' }
+# Linux（SSH）功能用的開源 SSH 函式庫（MIT 授權）
+Copy-Item "$root\lib\SshNet\Renci.SshNet.dll", "$root\lib\SshNet\SSH.NET-LICENSE.txt" $clientOut -Force
 
 Copy-Item "$root\scripts\*" $hostOut -Force
 Write-Host "完成：" -ForegroundColor Green
