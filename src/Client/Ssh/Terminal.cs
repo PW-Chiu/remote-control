@@ -677,6 +677,13 @@ namespace RemoteControl
 
         void ResizeBuffers(int nc, int nr)
         {
+            // 寬度改變（例如放大字體）時重新折行，像 Windows Terminal：內容不會被切掉
+            if (nc != cols && !altActive)
+            {
+                alt = ResizeScreen(alt, nc, nr, 0, false);
+                Reflow(nc, nr);
+                return;
+            }
             // 主畫面：行數變少時，上面的行推進捲動緩衝，讓游標所在行保持可見
             int drop = 0;
             if (nr < rows && !altActive) drop = Math.Max(0, cy - (nr - 1));
@@ -687,6 +694,85 @@ namespace RemoteControl
             cols = nc; rows = nr;
             scr = altActive ? alt : main;
             cx = Math.Min(cx, cols - 1); cy = Math.Max(0, Math.Min(cy, rows - 1));
+            top = 0; bottom = rows - 1;
+            tabs = NewTabs(cols);
+            wrapPending = false;
+            viewOff = Math.Min(viewOff, back.Count);
+            hasSel = false;
+        }
+
+        static bool IsBlank(Cell c) { return c.C == ' ' && c.C2 == '\0' && c.Bg == DEF && (c.F & (F_UNDER | F_INV)) == 0; }
+
+        // 把捲動緩衝 + 主畫面接回一行一行的原始內容，再依新的寬度重新折行；游標跟著原來的字走
+        void Reflow(int nc, int nr)
+        {
+            int used = cy;
+            for (int i = main.Length - 1; i > used; i--)
+            {
+                bool any = false;
+                foreach (Cell c in main[i].C) if (!IsBlank(c)) { any = true; break; }
+                if (any) { used = i; break; }
+            }
+            List<Line> src = new List<Line>(back);
+            for (int i = 0; i <= used && i < main.Length; i++) src.Add(main[i]);
+            int curLine = back.Count + cy;
+
+            // 1. 接成邏輯行；記住游標在第幾個邏輯行的第幾格
+            List<List<Cell>> logical = new List<List<Cell>>();
+            int curLogical = 0, curOff = 0;
+            List<Cell> cur = null;
+            for (int i = 0; i < src.Count; i++)
+            {
+                if (cur == null) { cur = new List<Cell>(); logical.Add(cur); }
+                Line l = src[i];
+                if (i == curLine) { curLogical = logical.Count - 1; curOff = cur.Count + Math.Min(cx, l.C.Length); }
+                int n = l.C.Length;
+                if (!l.Wrapped || i == src.Count - 1)
+                {
+                    while (n > 0 && IsBlank(l.C[n - 1])) n--;
+                    if (i == curLine) n = Math.Max(n, Math.Min(cx, l.C.Length));
+                }
+                for (int k = 0; k < n; k++) cur.Add(l.C[k]);
+                if (!l.Wrapped || i == src.Count - 1) cur = null;
+            }
+
+            // 2. 依新寬度切行（寬字不拆開）
+            List<Line> outL = new List<Line>();
+            int newCurRow = 0, newCx = 0;
+            for (int li = 0; li < logical.Count; li++)
+            {
+                List<Cell> cells = logical[li];
+                int pos = 0;
+                do
+                {
+                    Line l = new Line(nc, DEF);
+                    int x = 0;
+                    while (pos < cells.Count && x < nc)
+                    {
+                        Cell c = cells[pos];
+                        if ((c.F & F_WIDE) != 0 && x == nc - 1) break;   // 寬字放不下，換下一行
+                        if (li == curLogical && pos == curOff) { newCurRow = outL.Count; newCx = x; }
+                        l.C[x++] = c; pos++;
+                    }
+                    if (li == curLogical && pos == curOff && curOff >= cells.Count) { newCurRow = outL.Count; newCx = Math.Min(x, nc - 1); }
+                    l.Wrapped = pos < cells.Count;
+                    outL.Add(l);
+                } while (pos < cells.Count);
+            }
+            if (outL.Count == 0) outL.Add(new Line(nc, DEF));
+
+            // 3. 游標那行以前的放進捲動緩衝，畫面從適當位置開始
+            int start = Math.Max(0, Math.Max(newCurRow - (nr - 1), outL.Count - nr));
+            if (newCurRow - start < 0) start = newCurRow;
+            back.Clear();
+            for (int i = 0; i < start; i++) back.Add(outL[i]);
+            while (back.Count > MaxScrollback) back.RemoveAt(0);
+            main = new Line[nr];
+            for (int r2 = 0; r2 < nr; r2++) main[r2] = start + r2 < outL.Count ? outL[start + r2] : new Line(nc, DEF);
+            cols = nc; rows = nr;
+            scr = main;
+            cy = Math.Max(0, Math.Min(newCurRow - start, rows - 1));
+            cx = Math.Max(0, Math.Min(newCx, cols - 1));
             top = 0; bottom = rows - 1;
             tabs = NewTabs(cols);
             wrapPending = false;
