@@ -273,14 +273,18 @@ powercfg /requests
 - 「**跟隨**」（預設開啟）：你在終端機 `cd` 到哪裡，檔案欄幾乎馬上跟到哪裡（bash、zsh、tcsh/csh 都可以）。
 - 「**指令速查**」（Ctrl+Shift+H）：列出常用的 Linux 快捷鍵和指令，上方可以用白話搜尋（例如「解壓縮」「看硬碟還剩多少」「強制結束程式」「vim 存檔離開」，簡體也可以）；包含 vi / vim 的移動、編輯、搜尋取代、視窗等快捷鍵；雙擊或按 Enter 會把指令貼到終端機，不會自動執行。
 
-**學校 / 公司 VPN（FortiClient）**：如果那台 Linux 只有在學校或實驗室網路裡才連得到，要先連 VPN。RCClient 有半自動整合 FortiClient VPN：
-- 連不到主機、VPN 又還沒連時，RCClient 會**自動幫你打開 FortiClient**；你在 FortiClient 按「連線」，VPN 連上後 RCClient 會自動繼續登入。
-- 視窗最下方會顯示 VPN 狀態。按「**中斷 VPN**」會自動幫你按 FortiClient 的「中斷連接」（FortiClient 免費版沒有命令列，所以由 RCClient 操作它的視窗）。
-- VPN 密碼只存在 FortiClient 裡，RCClient 不會讀取。
+- 檔案欄可以用 **Ctrl + 滾輪**（或 Ctrl + = / - / 0）放大縮小，跟終端機一樣；大小會記住。
+
+**學校 / 公司 VPN（通用，任何 VPN App 都可以）**：如果那台 Linux 只有在學校、公司或實驗室網路裡才連得到，要先連 VPN。每個地方用的 VPN 不一樣，所以可以自己選：
+- 視窗最下方「**VPN ▾ → VPN 設定…**」（或連線視窗的「VPN 設定…」）選這台電腦用的 VPN App，可以設定好幾個。內建支援 **FortiClient、Cisco Secure Client / AnyConnect、GlobalProtect、OpenVPN GUI、OpenVPN Connect、WireGuard、Ivanti / Pulse Secure、Windows 內建 VPN**，其他 App 用「其他 App（自己選）」選它的程式。第一次開啟時會自動加入這台電腦已安裝的 VPN App。
+- 連線設定裡的「**VPN**」選這台主機要先連哪個 VPN。連線時如果 VPN 還沒連，程式會**自動幫你連**：有連線指令就執行（例如 Windows 內建 VPN、OpenVPN GUI），否則打開 App 並自動按它的「連線」按鈕；需要輸入密碼或驗證碼時請在 App 裡完成，連上後自動繼續登入。
+- 打開「**連線都結束後自動中斷 VPN**」：這台主機的分頁都關掉後約 10 秒，程式會自動中斷 VPN。**只會中斷由程式幫你連上的 VPN**，你自己先連好的不會動。
+- 程式用「網卡關鍵字」判斷 VPN 是否已連線（VPN 連上時會出現的網路介面卡名稱）；已知的 App 會自動填好，其他 App 可以按「挑選…」從目前的網卡選。自動按不到按鈕的 App，可以在「連線指令 / 中斷指令」填它的命令列指令。
+- VPN 密碼只存在 VPN App 裡，RCClient 不會讀取。
 
 ### iPad 也能連 Linux（網頁版）
 在 iPad 網頁版登入畫面或 ☰ 選單點「**連 Linux（SSH）**」（或直接開 `http://被控端的 Tailscale IP:埠/linux`）。SSH 連線是由**被控端那台電腦**建立的，iPad 只負責顯示，所以：
-- **學校 VPN 只要在被控端電腦上連線**（那台要安裝 FortiClient 並設定好學校 VPN），iPad 不用裝 VPN。勾選「需要學校 VPN」的連線，若那台電腦的 VPN 沒連，網頁會請你處理：可以讓程式幫你按 FortiClient 的「連線」（FortiClient 裡要已存好密碼），或切到遠端桌面自己連；連上後自動繼續登入。
+- **VPN 只要在被控端電腦上連線**（在那台電腦的 RCClient 設定好用哪個 VPN App），iPad 不用裝 VPN。連線設定裡選了 VPN 的話，那台電腦會自動幫你連；自動連不上（例如要輸入驗證碼）時，網頁會請你切到遠端桌面完成，連上後自動繼續登入。也可以設定「連線都結束後自動中斷 VPN」。
 - 左邊（直向時按「文件」打開）是檔案欄：點資料夾進入、⋯ 或長按有更多動作（打開預覽、下載到 iPad、重新命名、刪除、在終端機 cd 到這裡）；「上傳」可選 iPad 的檔案或照片上傳；「跟隨」會跟著終端機的資料夾；「圖格」用縮圖方格顯示，方便找圖片。
 - **看圖片**：點圖片全螢幕檢視，雙指縮放、點兩下放大、左右滑換上一張 / 下一張、往下滑關閉；「下載」存到 iPad，長按圖片可「加入照片」。
 - 終端機下方有 Esc、Tab、Ctrl、Alt、方向鍵等 iPad 鍵盤沒有的按鍵；「複製文字」可選取終端機裡的文字複製；A− / A＋ 調整字體大小。

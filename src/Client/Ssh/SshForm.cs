@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -16,8 +16,9 @@ namespace RemoteControl
     class SshForm : Form
     {
         readonly TabControl tabs = new TabControl();
-        readonly ToolStripStatusLabel vpnLabel = new ToolStripStatusLabel();
-        readonly ToolStripButton vpnOpen = new ToolStripButton(), vpnOff = new ToolStripButton();
+        readonly ToolStripStatusLabel vpnLabel = new ToolStripStatusLabel(), noteLabel = new ToolStripStatusLabel();
+        readonly ToolStripDropDownButton vpnMenu = new ToolStripDropDownButton();
+        DateTime noteUntil;
         readonly System.Windows.Forms.Timer vpnTimer = new System.Windows.Forms.Timer();
         bool vpnBusy;
 
@@ -29,8 +30,9 @@ namespace RemoteControl
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(1280, 780);
             KeyPreview = true;
+            BackColor = Theme.Window;
 
-            ToolStrip bar = new ToolStrip(); bar.GripStyle = ToolStripGripStyle.Hidden;
+            ToolStrip bar = new ToolStrip(); bar.GripStyle = ToolStripGripStyle.Hidden; Theme.Style(bar);
             ToolStripButton add = new ToolStripButton(L.T("＋ 新連線", "+ New session"));
             add.Click += delegate { NewSession(); };
             ToolStripButton close = new ToolStripButton(L.T("關閉分頁", "Close tab"));
@@ -42,6 +44,7 @@ namespace RemoteControl
             bar.Items.AddRange(new ToolStripItem[] { add, new ToolStripSeparator(), reconnect, close, new ToolStripSeparator(), cheat });
 
             tabs.Dock = DockStyle.Fill;
+            RoundTabs.Apply(tabs);
             tabs.SelectedIndexChanged += delegate { SshSession s = Current; if (s != null) s.FocusTerminal(); };
             tabs.MouseUp += delegate (object o, MouseEventArgs e)
             {
@@ -49,14 +52,15 @@ namespace RemoteControl
                 for (int i = 0; i < tabs.TabCount; i++) if (tabs.GetTabRect(i).Contains(e.Location)) { CloseTab(tabs.TabPages[i]); break; }
             };
 
-            StatusStrip ss = new StatusStrip();
+            StatusStrip ss = new StatusStrip(); Theme.Style(ss); ss.SizingGrip = false;
             vpnLabel.Spring = false;
-            vpnOpen.Text = L.T("開啟 FortiClient", "Open FortiClient");
-            vpnOpen.Click += delegate { FortiVpn.Open(); };
-            vpnOff.Text = L.T("中斷 VPN", "Disconnect VPN");
-            vpnOff.ForeColor = Color.Firebrick;
-            vpnOff.Click += delegate { DisconnectVpn(); };
-            ss.Items.AddRange(new ToolStripItem[] { vpnLabel, vpnOpen, vpnOff });
+            vpnMenu.Text = "VPN";
+            vpnMenu.DropDownOpening += delegate { BuildVpnMenu(); };
+            vpnMenu.DropDown.Renderer = new RoundRenderer();
+            vpnMenu.DropDownItems.Add("-");
+            noteLabel.Spring = true; noteLabel.TextAlign = ContentAlignment.MiddleLeft; noteLabel.ForeColor = Theme.Muted;
+            ss.Items.AddRange(new ToolStripItem[] { vpnMenu, vpnLabel, noteLabel });
+            SshSession.VpnNotice = Note;
 
             Controls.Add(tabs);
             Controls.Add(bar);
@@ -100,27 +104,67 @@ namespace RemoteControl
 
         void UpdateVpn()
         {
-            bool inst = FortiVpn.Installed;
-            vpnLabel.Visible = vpnOpen.Visible = vpnOff.Visible = inst;
-            if (!inst || vpnBusy) return;
-            bool on = FortiVpn.Connected;
-            vpnLabel.Text = on ? L.T("● VPN 已連線", "● VPN connected") : L.T("○ VPN 未連線", "○ VPN not connected");
-            vpnLabel.ForeColor = on ? Color.ForestGreen : Color.DimGray;
-            vpnOff.Enabled = on;
+            if (noteLabel.Text.Length > 0 && DateTime.UtcNow > noteUntil) noteLabel.Text = "";
+            if (vpnBusy) return;
+            List<VpnProfile> vs = VpnStore.Load();
+            if (vs.Count == 0) { vpnLabel.Text = L.T("尚未設定 VPN", "No VPN set up"); vpnLabel.ForeColor = Theme.Muted; return; }
+            StringBuilder sb = new StringBuilder(); bool any = false;
+            foreach (VpnProfile p in vs)
+            {
+                bool on = p.Connected; any |= on;
+                if (sb.Length > 0) sb.Append("   ");
+                sb.Append(on ? "● " : "○ ").Append(p.Name).Append(on ? L.T(" 已連線", " connected") : L.T(" 未連線", " off"));
+            }
+            vpnLabel.Text = sb.ToString();
+            vpnLabel.ForeColor = any ? Theme.Green : Theme.Muted;
         }
 
-        void DisconnectVpn()
+        /// <summary>狀態列左下角的短訊息（例如「已自動中斷 VPN」）；可從背景執行緒呼叫。</summary>
+        void Note(string text)
         {
-            if (!FortiVpn.Connected) return;
-            bool open = false;
-            foreach (TabPage p in tabs.TabPages) { SshSession s = p.Tag as SshSession; if (s != null && s.IsConnected) open = true; }
-            if (open && MessageBox.Show(this, L.T("中斷 VPN 之後，目前透過 VPN 的 Linux 連線也會斷開。確定要中斷嗎？", "Disconnecting the VPN will also drop Linux sessions that go through it. Disconnect now?"),
-                    Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            vpnBusy = true; vpnOff.Enabled = false;
-            vpnLabel.Text = L.T("VPN 中斷中…", "Disconnecting VPN..."); vpnLabel.ForeColor = Color.DimGray;
+            if (IsDisposed) return;
+            if (InvokeRequired) { try { BeginInvoke(new Action<string>(Note), text); } catch { } return; }
+            noteLabel.Text = text; noteUntil = DateTime.UtcNow.AddSeconds(10);
+            UpdateVpn();
+        }
+
+        void BuildVpnMenu()
+        {
+            vpnMenu.DropDownItems.Clear();
+            List<VpnProfile> vs = VpnStore.Load();
+            foreach (VpnProfile p0 in vs)
+            {
+                VpnProfile p = p0;
+                bool on = p.Connected;
+                ToolStripMenuItem head = new ToolStripMenuItem((on ? "● " : "○ ") + p.Name + (on ? L.T("（已連線）", " (connected)") : L.T("（未連線）", " (not connected)")));
+                head.Enabled = false;
+                vpnMenu.DropDownItems.Add(head);
+                if (on) vpnMenu.DropDownItems.Add(L.T("    中斷", "    Disconnect"), null, delegate { VpnAction(p, false); });
+                else vpnMenu.DropDownItems.Add(L.T("    連線", "    Connect"), null, delegate { VpnAction(p, true); });
+                vpnMenu.DropDownItems.Add(L.T("    開啟 App", "    Open app"), null, delegate { Vpn.Open(p); });
+                vpnMenu.DropDownItems.Add(new ToolStripSeparator());
+            }
+            vpnMenu.DropDownItems.Add(L.T("VPN 設定…（選擇用哪個 VPN App）", "VPN settings... (choose your VPN app)"), null, delegate
+            {
+                using (VpnForm f = new VpnForm()) f.ShowDialog(this);
+                UpdateVpn();
+            });
+        }
+
+        void VpnAction(VpnProfile p, bool connect)
+        {
+            if (!connect)
+            {
+                bool open = false;
+                foreach (TabPage pg in tabs.TabPages) { SshSession s = pg.Tag as SshSession; if (s != null && s.IsConnected) open = true; }
+                if (open && MessageBox.Show(this, L.T("中斷 VPN 之後，目前透過 VPN 的 Linux 連線也會斷開。確定要中斷嗎？", "Disconnecting the VPN will also drop Linux sessions that go through it. Disconnect now?"),
+                        Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            }
+            vpnBusy = true;
+            vpnLabel.Text = connect ? L.T("VPN 連線中…", "Connecting VPN...") : L.T("VPN 中斷中…", "Disconnecting VPN..."); vpnLabel.ForeColor = Theme.Muted;
             Thread t = new Thread(delegate ()
             {
-                string err = FortiVpn.Disconnect();
+                string err = connect ? Vpn.Connect(p) : Vpn.Disconnect(p);
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
@@ -186,6 +230,7 @@ namespace RemoteControl
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             vpnTimer.Stop();
+            if (SshSession.VpnNotice == (Action<string>)Note) SshSession.VpnNotice = null;
             foreach (TabPage p in tabs.TabPages) { SshSession s = p.Tag as SshSession; if (s != null) s.Dispose(); }
             base.OnFormClosed(e);
         }
@@ -197,11 +242,12 @@ namespace RemoteControl
 
     class SshConnectForm : Form
     {
-        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); base.OnLoad(e); }
+        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); Theme.Roundify(this); base.OnLoad(e); }
 
         readonly ListBox list = new ListBox();
         readonly TextBox name = new TextBox(), host = new TextBox(), port = new TextBox(), user = new TextBox(), pw = new TextBox();
-        readonly CheckBox remember = new CheckBox(), needVpn = new CheckBox();
+        readonly CheckBox remember = new ToggleSwitch(), autoOff = new ToggleSwitch();
+        readonly ComboBox vpnBox = new ComboBox();
         readonly Label status = new Label();
         readonly List<SshSite> sites;
         bool syncing;
@@ -216,12 +262,13 @@ namespace RemoteControl
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Microsoft YaHei UI", 9f);
-            ClientSize = new Size(560, 345);
+            ClientSize = new Size(600, 410);
+            BackColor = Theme.Window;
 
             Label ll = new Label(); ll.Text = L.T("已儲存的連線：", "Saved sessions:"); ll.SetBounds(12, 12, 200, 20); Controls.Add(ll);
-            list.SetBounds(12, 34, 200, 230); list.IntegralHeight = false; Controls.Add(list);
-            Button addB = new Button(); addB.Text = L.T("新增", "New"); addB.SetBounds(12, 270, 97, 28); Controls.Add(addB);
-            Button delB = new Button(); delB.Text = L.T("刪除", "Delete"); delB.SetBounds(115, 270, 97, 28); Controls.Add(delB);
+            list.SetBounds(12, 34, 200, 290); list.IntegralHeight = false; Controls.Add(list);
+            Button addB = Theme.MakeButton(L.T("新增", "New"), false); addB.SetBounds(12, 332, 97, 30); Controls.Add(addB);
+            Button delB = Theme.MakeButton(L.T("刪除", "Delete"), false); delB.SetBounds(115, 332, 97, 30); Controls.Add(delB);
 
             int x = 230, lx = 230, bx = 330, w = 215;
             Row(L.T("名稱：", "Name:"), name, 34, lx, bx, w);
@@ -231,14 +278,32 @@ namespace RemoteControl
             Row(L.T("密碼：", "Password:"), pw, 170, lx, bx, w);
             pw.UseSystemPasswordChar = true;
             remember.Text = L.T("記住密碼（加密存在這台電腦）", "Remember password (encrypted on this PC)");
-            remember.SetBounds(bx, 202, 225, 22); remember.AutoSize = true; Controls.Add(remember);
-            needVpn.Text = L.T("需要學校 VPN（連線前自動確認 FortiClient 已連線）", "Needs school VPN (make sure FortiClient is connected first)");
-            needVpn.SetBounds(bx, 226, 225, 22); needVpn.AutoSize = true; needVpn.Visible = FortiVpn.Installed; Controls.Add(needVpn);
-            needVpn.CheckedChanged += delegate { if (!syncing && list.SelectedIndex >= 0) sites[list.SelectedIndex].NeedVpn = needVpn.Checked; };
-            status.SetBounds(x, 252, 315, 30); status.ForeColor = Color.Firebrick; Controls.Add(status);
+            remember.SetBounds(bx, 202, 250, 26); remember.AutoSize = true; Controls.Add(remember);
 
-            Button go = new Button(); go.Text = L.T("連線", "Connect"); go.SetBounds(360, 300, 90, 32); Controls.Add(go);
-            Button cancel = new Button(); cancel.Text = L.T("取消", "Cancel"); cancel.SetBounds(458, 300, 90, 32); cancel.DialogResult = DialogResult.Cancel; Controls.Add(cancel);
+            Label vl = new Label(); vl.Text = "VPN："; vl.SetBounds(lx, 243, bx - lx - 4, 20); Controls.Add(vl);
+            vpnBox.DropDownStyle = ComboBoxStyle.DropDownList; vpnBox.FlatStyle = FlatStyle.Flat; vpnBox.SetBounds(bx, 240, 150, 24); Controls.Add(vpnBox);
+            Button vpnSet = Theme.MakeButton(L.T("VPN 設定…", "VPN settings..."), false); vpnSet.SetBounds(bx + 156, 238, 100, 28); Controls.Add(vpnSet);
+            new ToolTip().SetToolTip(vpnBox, L.T("連線前要先連上哪個 VPN（例如學校、公司的 VPN）。沒連會自動幫你連。", "Which VPN must be up before connecting (school / company). It's connected for you if needed."));
+            autoOff.Text = L.T("連線都結束後自動中斷 VPN", "Disconnect the VPN when done");
+            autoOff.SetBounds(bx, 272, 250, 26); autoOff.AutoSize = true; Controls.Add(autoOff);
+            new ToolTip().SetToolTip(autoOff, L.T("只會中斷由本程式幫你連上的 VPN；你自己先連好的不會動。", "Only a VPN this program connected is disconnected; one you connected yourself is left alone."));
+            vpnBox.SelectedIndexChanged += delegate
+            {
+                autoOff.Enabled = vpnBox.SelectedIndex > 0;
+                if (!syncing && list.SelectedIndex >= 0) sites[list.SelectedIndex].Vpn = vpnBox.SelectedIndex > 0 ? (string)vpnBox.SelectedItem : "";
+            };
+            autoOff.CheckedChanged += delegate { if (!syncing && list.SelectedIndex >= 0) sites[list.SelectedIndex].VpnAutoOff = autoOff.Checked; };
+            vpnSet.Click += delegate
+            {
+                using (VpnForm f = new VpnForm()) f.ShowDialog(this);
+                FillVpns();
+                ShowSel();
+            };
+            FillVpns();
+            status.SetBounds(x, 306, 350, 34); status.ForeColor = Color.Firebrick; Controls.Add(status);
+
+            Button go = Theme.MakeButton(L.T("連線", "Connect"), true); go.SetBounds(396, 362, 92, 34); Controls.Add(go);
+            Button cancel = Theme.MakeButton(L.T("取消", "Cancel"), false); cancel.SetBounds(496, 362, 92, 34); cancel.DialogResult = DialogResult.Cancel; Controls.Add(cancel);
             AcceptButton = go; CancelButton = cancel;
 
             sites = SshStore.Load();
@@ -271,6 +336,13 @@ namespace RemoteControl
             box.SetBounds(bx, y, w, 24); Controls.Add(box);
         }
 
+        void FillVpns()
+        {
+            vpnBox.Items.Clear();
+            vpnBox.Items.Add(L.T("（不需要 VPN）", "(no VPN needed)"));
+            foreach (VpnProfile p in VpnStore.Load()) vpnBox.Items.Add(p.Name);
+        }
+
         List<SshSite> Saved() { List<SshSite> r = new List<SshSite>(); foreach (SshSite s in sites) if (s.Host.Trim().Length > 0) r.Add(s); return r; }
 
         void ShowSel()
@@ -280,7 +352,10 @@ namespace RemoteControl
             syncing = true;
             SshSite s = sites[i];
             name.Text = s.Name; host.Text = s.Host; port.Text = s.Port.ToString(); user.Text = s.User;
-            pw.Text = s.Password; remember.Checked = s.EncPassword.Length > 0; needVpn.Checked = s.NeedVpn;
+            pw.Text = s.Password; remember.Checked = s.EncPassword.Length > 0;
+            int vi = s.Vpn.Length > 0 ? vpnBox.Items.IndexOf(s.Vpn) : 0;
+            vpnBox.SelectedIndex = vi >= 0 ? vi : 0;
+            autoOff.Checked = s.VpnAutoOff; autoOff.Enabled = vpnBox.SelectedIndex > 0;
             syncing = false;
         }
 
@@ -328,6 +403,9 @@ namespace RemoteControl
         object channel;          // ShellStream 內部的 IChannelSession（調整大小、偵測關閉用）
         volatile bool connected, disposed, connecting;
         int shellPid;
+        VpnProfile vpnHeld;      // 這個分頁正在使用的 VPN（分頁關掉時釋放，可能自動中斷）
+        /// <summary>VPN 自動中斷等訊息要顯示在哪裡（Linux 視窗的狀態列）。</summary>
+        public static Action<string> VpnNotice;
         string lastCwd = "";
         readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
         int watchTick;
@@ -344,11 +422,20 @@ namespace RemoteControl
             files = new SftpPanel();
             files.Dock = DockStyle.Fill;
             files.CdInTerminal += delegate (string dir) { SendText("cd " + ShellQuote(dir) + "\r"); FocusTerminal(); };
+            // 圓角：檔案欄、終端機各放在一張圓角卡片上
+            BackColor = Theme.Window; split.BackColor = Theme.Window;
+            split.Panel1.BackColor = split.Panel2.BackColor = Theme.Window;
+            split.Panel1.Padding = new Padding(6, 6, 0, 6);
             split.Panel1.Controls.Add(files);
+            CardPanel termCard = new CardPanel(); termCard.Dock = DockStyle.Fill; termCard.Fill = term.BackColor; termCard.Border = false; termCard.Radius = 14; termCard.Padding = new Padding(10, 8, 6, 8);
             term.Dock = DockStyle.Fill;
-            split.Panel2.Controls.Add(term);
+            termCard.Controls.Add(term);
+            split.Panel2.Padding = new Padding(0, 6, 6, 6);
+            split.Panel2.Controls.Add(termCard);
             Controls.Add(split);
-            Load += delegate { try { split.SplitterDistance = 340; } catch { } };
+            // 檔案欄預設寬度：等版面有實際大小後再設定（太早設會被當時還很小的寬度限制住）
+            bool splitSet = false;
+            split.SizeChanged += delegate { if (!splitSet && split.Width > 700) { splitSet = true; try { split.SplitterDistance = 390; } catch { } } };
 
             term.Input += delegate (byte[] b)
             {
@@ -418,32 +505,22 @@ namespace RemoteControl
         {
             try
             {
-                // 0. 這台主機需要學校 VPN：沒連就先幫忙打開 FortiClient，等連上再登入
+                // 0. 這台主機要先連 VPN：沒連就自動幫忙連（有指令就執行，否則打開 App 按「連線」），等連上再登入
                 //    （有些主機校外也連得到，但會拒絕校外登入；先送密碼只會被當成登入失敗）
-                if (site.NeedVpn && FortiVpn.Installed && !FortiVpn.Connected) WaitForVpn();
+                VpnProfile vp = VpnStore.Find(site.Vpn);
+                if (site.Vpn.Length > 0 && vp == null)
+                    Say("\x1b[33m" + L.T("找不到 VPN 設定「", "VPN setting not found: \"") + site.Vpn + L.T("」，直接連線。", "\"; connecting directly.") + "\x1b[0m\r\n");
+                if (vp != null && !vp.Connected) WaitForVpn(vp);
+                if (vp != null && vpnHeld == null) { vpnHeld = vp; Vpn.Acquire(vp); }
 
                 // 1. 連不到：多半是還沒連學校 VPN → 幫忙打開 FortiClient，等它連上
                 if (!Reachable(site.Host, site.Port, 4000))
                 {
-                    if (FortiVpn.Installed && !FortiVpn.Connected)
-                    {
-                        Say("\x1b[33m" + L.T("連不到主機，VPN 還沒連線。已幫你打開 FortiClient，請按「連線」。連上後會自動繼續…", "Host unreachable and the VPN is not connected. FortiClient has been opened; please click Connect. This will continue automatically...") + "\x1b[0m\r\n");
-                        FortiVpn.Open();
-                        DateTime end = DateTime.UtcNow.AddMinutes(5);
-                        while (!disposed && DateTime.UtcNow < end)
-                        {
-                            Thread.Sleep(1500);
-                            if (FortiVpn.Connected && WaitReachable(30)) break;
-                        }
-                        if (disposed) return;
-                        if (!Reachable(site.Host, site.Port, 4000)) throw new Exception(L.T("等太久了，還是連不到主機。確認 VPN 已連線後，按 Enter 重試。", "Still cannot reach the host. Make sure the VPN is connected, then press Enter to retry."));
-                        Say("\x1b[32m" + L.T("VPN 已連線，繼續登入…", "VPN connected, signing in...") + "\x1b[0m\r\n");
-                    }
-                    else if (FortiVpn.Installed && WaitReachable(20)) { }   // VPN 已連線：多等一下路由
-                    else if (FortiVpn.Installed)
+                    if (vp != null && vp.Connected && WaitReachable(20)) { }   // VPN 已連線：多等一下路由
+                    else if (vp != null)
                         throw new Exception(L.T("VPN 已連線，但還是連不到主機 ", "The VPN is connected but the host is unreachable: ") + site.Host + ":" + site.Port + L.T("。請確認位址、埠是否正確，或主機是否開機。", ". Check the address/port, or whether the host is up."));
                     else
-                        throw new Exception(L.T("連不到主機 ", "Cannot reach ") + site.Host + ":" + site.Port + L.T("（若需要學校/公司 VPN，請先連上）。", " (connect your school/company VPN first if needed)."));
+                        throw new Exception(L.T("連不到主機 ", "Cannot reach ") + site.Host + ":" + site.Port + L.T("。若這台主機要先連學校 / 公司 VPN，請在連線設定的「VPN」選擇它。", ". If this host needs a school / company VPN, choose it under \"VPN\" in the connection settings."));
                 }
 
                 // 2. SSH 登入
@@ -488,8 +565,8 @@ namespace RemoteControl
                 if (ex is SshAuthenticationException)
                 {
                     msg = L.T("登入被拒絕：帳號或密碼錯誤（", "Sign-in rejected: wrong username or password (") + ex.Message + ")";
-                    if (FortiVpn.Installed && !FortiVpn.Connected)
-                        msg += "\r\n" + L.T("目前 VPN 沒有連線，學校主機可能拒絕校外登入。請先在 FortiClient 連線，或在連線設定勾選「需要學校 VPN」。", "The VPN is not connected; the school host may reject sign-ins from outside. Connect FortiClient first, or tick \"Needs school VPN\" for this session.");
+                    if (site.Vpn.Length == 0)
+                        msg += "\r\n" + L.T("若這台主機只接受學校 / 公司網路登入，請在連線設定的「VPN」選擇要先連的 VPN。", "If this host only accepts sign-ins from the school / company network, choose the VPN under \"VPN\" in the connection settings.");
                 }
                 else if (ex is SocketException) msg = L.T("無法連線：", "Cannot connect: ") + ex.Message;
                 Say("\r\n\x1b[31m" + msg + "\x1b[0m\r\n\x1b[90m" + L.T("按 Enter 重新連線", "Press Enter to reconnect") + "\x1b[0m\r\n");
@@ -497,14 +574,18 @@ namespace RemoteControl
             }
         }
 
-        void WaitForVpn()
+        void WaitForVpn(VpnProfile vp)
         {
-            Say("\x1b[33m" + L.T("這個連線需要學校 VPN，但 VPN 還沒連線。已幫你打開 FortiClient，請按「連線」。連上後會自動繼續…", "This session needs the school VPN, which is not connected. FortiClient has been opened; please click Connect. This will continue automatically...") + "\x1b[0m\r\n");
-            FortiVpn.Open();
-            DateTime end = DateTime.UtcNow.AddMinutes(5);
-            while (!disposed && DateTime.UtcNow < end && !FortiVpn.Connected) Thread.Sleep(1000);
+            Say("\x1b[33m" + L.T("這個連線需要 VPN（", "This session needs the VPN (") + vp.Name + L.T("），正在自動連線…", "); connecting it...") + "\x1b[0m\r\n");
+            string err = Vpn.Connect(vp);
+            if (err != null && !vp.Connected)
+            {
+                Say("\x1b[33m" + err + L.T(" 連上後會自動繼續…", " This continues automatically once it's connected...") + "\x1b[0m\r\n");
+                DateTime end = DateTime.UtcNow.AddMinutes(5);
+                while (!disposed && DateTime.UtcNow < end && !vp.Connected) Thread.Sleep(1000);
+            }
             if (disposed) throw new Exception("");
-            if (!FortiVpn.Connected) throw new Exception(L.T("等太久了，VPN 還是沒有連線。在 FortiClient 連線後，按 Enter 重試。", "Waited too long and the VPN is still not connected. Connect FortiClient, then press Enter to retry."));
+            if (!vp.Connected) throw new Exception(L.T("等太久了，VPN 還是沒有連線。連上後按 Enter 重試。", "Waited too long and the VPN is still not connected. Connect it, then press Enter to retry."));
             // VPN 剛連上時路由還沒設定好，主機可能要等幾秒到十幾秒才連得到
             WaitReachable(30);
             Say("\x1b[32m" + L.T("VPN 已連線，繼續登入…", "VPN connected, signing in...") + "\x1b[0m\r\n");
@@ -785,6 +866,16 @@ namespace RemoteControl
                 Teardown();
                 watch.Dispose();
                 files.Detach();
+                if (vpnHeld != null)
+                {
+                    Action<string> report = VpnNotice;
+                    Vpn.Release(vpnHeld, site.VpnAutoOff, delegate (string m)
+                    {
+                        Action<string> r = VpnNotice ?? report;
+                        if (r != null) r(m);
+                    });
+                    vpnHeld = null;
+                }
             }
             base.Dispose(disposing);
         }

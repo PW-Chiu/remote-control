@@ -29,7 +29,12 @@
   .field input { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--line); background:#0f1217; font-size:16px; }
   .row2 { display:grid; grid-template-columns:1fr 110px; gap:10px; }
   .check { display:flex; align-items:center; gap:10px; margin:12px 0 0; }
-  .check input { width:20px; height:20px; accent-color:var(--accent); flex:0 0 auto; }
+  .check input { -webkit-appearance:none; appearance:none; position:relative; width:46px; height:28px; flex:0 0 auto; margin:0; border-radius:14px; background:#3a3f48; transition:background .2s; cursor:pointer; }
+  .check input::after { content:''; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.35); transition:transform .2s; }
+  .check input:checked { background:#68a070; }
+  .check input:checked::after { transform:translateX(18px); }
+  .check input:disabled { opacity:.45; }
+  .field select { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--line); background:#0f1217; font-size:16px; -webkit-appearance:none; appearance:none; }
   .primary { width:100%; margin-top:16px; padding:12px; border:0; border-radius:10px; background:var(--accent); font-weight:600; font-size:17px; color:#fff; }
   .primary:disabled { opacity:.6; }
   .ghost { padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); }
@@ -132,8 +137,7 @@
 <div id="pick" class="screen hidden">
   <div class="card">
     <h1 data-en="Connect to Linux">连 Linux</h1>
-    <div class="vpnline"><span><span class="dot" id="vpnDot"></span><span id="vpnText"></span></span>
-      <button class="ghost" id="vpnBtn" data-en="Connect VPN">连线 VPN</button></div>
+    <div id="vpnLines"></div>
     <div class="sites" id="siteList"></div>
     <button class="ghost" id="newSiteBtn" style="width:100%" data-en="+ New connection">＋ 新连线</button>
     <div id="siteForm" class="hidden">
@@ -146,7 +150,8 @@
       <label class="field"><span data-en="Password">密码</span><input id="fPw" type="password" autocomplete="off"></label>
       <label class="check"><input type="checkbox" id="fSave" checked> <span data-en="Save this connection">储存这个连线</span></label>
       <label class="check"><input type="checkbox" id="fRemember"> <span data-en="Remember password (encrypted on the remote PC)">记住密码（加密存在远端电脑）</span></label>
-      <label class="check"><input type="checkbox" id="fVpn" checked> <span data-en="Needs school VPN (check the PC's FortiClient first)">需要学校 VPN（连线前先确认电脑的 FortiClient 已连线）</span></label>
+      <label class="field"><span data-en="VPN to connect first (on the PC)">连线前要先连的 VPN（在远端电脑上）</span><select id="fVpnSel"></select></label>
+      <label class="check"><input type="checkbox" id="fAutoOff" checked> <span data-en="Disconnect the VPN when done">连线都结束后自动中断 VPN</span></label>
       <button class="primary" id="fGo" data-en="Connect">连线</button>
     </div>
     <div class="msg" id="pickMsg"></div>
@@ -294,7 +299,7 @@ function onMsg(m) {
     case 'status': termLine(m.text, m.level); break;
     case 'failed': termLine(m.text, 'error'); endSsh(false); termLine(T('按 Enter 重新连线，或按「断开」回到连线清单。', 'Press Enter to retry, or Disconnect to go back.'), 'info'); retryOnEnter = true; break;
     case 'closed': termLine(m.text || T('连线已结束', 'Session ended'), 'warn'); endSsh(false); termLine(T('按 Enter 重新连线，或按「断开」回到连线清单。', 'Press Enter to reconnect, or Disconnect to go back.'), 'info'); retryOnEnter = true; break;
-    case 'needvpn': showVpnSheet(); break;
+    case 'needvpn': showVpnSheet(m.name, m.text); break;
     case 'prompt': showPrompt(m); break;
     case 'cwd': lastCwd = m.p; if (follow) ls(m.p); break;
     case 'ls': gotList(m); break;
@@ -305,16 +310,35 @@ function onMsg(m) {
   }
 }
 
+function vpnProfile(name) { return (vpn.profiles || []).find(p => p.name === name); }
 function setVpn(v) {
   if (!v) return; vpn = v;
-  $('vpnDot').className = 'dot ' + (v.connected ? 'on' : 'off');
-  $('vpnText').textContent = !v.installed ? T('远端电脑没有安装 FortiClient', 'FortiClient is not installed on the PC')
-    : v.connected ? T('远端电脑的学校 VPN：已连线', 'School VPN on the PC: connected') : T('远端电脑的学校 VPN：未连线', 'School VPN on the PC: not connected');
-  $('vpnBtn').classList.toggle('hidden', !v.installed || v.connected);
-  const vs = $('vpnSheetState'); if (vs) vs.textContent = $('vpnText').textContent;
+  const box = $('vpnLines'); box.innerHTML = '';
+  const ps = v.profiles || [];
+  if (!ps.length) {
+    const d = document.createElement('div'); d.className = 'vpnline';
+    d.innerHTML = '<span>' + T('远端电脑还没设定 VPN（在那台电脑的 RCClient → 连 Linux → VPN 设定）', 'No VPN set up on the PC (RCClient → Linux → VPN settings on that PC)') + '</span>';
+    box.appendChild(d);
+  }
+  ps.forEach(p => {
+    const d = document.createElement('div'); d.className = 'vpnline';
+    d.innerHTML = '<span><span class="dot ' + (p.connected ? 'on' : 'off') + '"></span>' + esc(p.name) + ' · ' +
+      (p.connected ? T('已连线', 'connected') : T('未连线', 'not connected')) + '</span>';
+    if (!p.connected) {
+      const b = document.createElement('button'); b.className = 'ghost'; b.textContent = T('连线', 'Connect');
+      b.onclick = () => { send({ t: 'vpnconnect', name: p.name }); toast(T('正在远端电脑上连线 ', 'Connecting on the PC: ') + p.name + '…', 4000); pollVpn(40, p.name); };
+      d.appendChild(b);
+    }
+    box.appendChild(d);
+  });
+  const sel = $('fVpnSel'), cur = sel.value;
+  sel.innerHTML = '<option value="">' + T('（不需要 VPN）', '(no VPN needed)') + '</option>' + ps.map(p => '<option>' + esc(p.name) + '</option>').join('');
+  sel.value = cur && vpnProfile(cur) ? cur : sel.value;
+  const st = $('vpnSheetState'), want = vpnSheetName && vpnProfile(vpnSheetName);
+  if (st && want) st.innerHTML = '<span class="dot ' + (want.connected ? 'on' : 'off') + '"></span>' + esc(want.name) + ' · ' + (want.connected ? T('已连线', 'connected') : T('未连线', 'not connected'));
 }
-$('vpnBtn').onclick = () => { send({ t: 'vpnconnect' }); toast(T('正在按 FortiClient 的「连线」…', 'Pressing Connect in FortiClient...'), 4000); pollVpn(40); };
-function pollVpn(n) { if (n <= 0) return; setTimeout(() => { send({ t: 'vpn' }); if (!vpn.connected) pollVpn(n - 1); }, 1500); }
+function pollVpn(n, name) { if (n <= 0) return; setTimeout(() => { send({ t: 'vpn' }); const p = vpnProfile(name); if (!p || !p.connected) pollVpn(n - 1, name); }, 1500); }
+$('fVpnSel').onchange = () => { $('fAutoOff').disabled = !$('fVpnSel').value; };
 
 // ---------- 连线清单 ----------
 let editIndex = -1;
@@ -323,7 +347,7 @@ function renderSites() {
   sites.forEach(s => {
     const d = document.createElement('div'); d.className = 'site';
     d.innerHTML = '<div class="t"><b>' + esc(s.name || (s.user + '@' + s.host)) + '</b><small>' + esc(s.user + '@' + s.host + (s.port !== 22 ? ':' + s.port : '')) +
-      (s.needVpn ? ' · ' + T('需要 VPN', 'needs VPN') : '') + '</small></div>';
+      (s.vpn ? ' · VPN: ' + esc(s.vpn) : '') + '</small></div>';
     const go = document.createElement('button'); go.className = 'ghost'; go.textContent = T('连线', 'Connect');
     go.onclick = () => connectSite(s);
     const ed = document.createElement('button'); ed.className = 'ghost'; ed.textContent = '✎';
@@ -335,12 +359,12 @@ function renderSites() {
   $('siteForm').classList.toggle('hidden', sites.length > 0 && editIndex === -1 && !formOpen);
 }
 let formOpen = false;
-$('newSiteBtn').onclick = () => { editIndex = -1; formOpen = true; ['fName', 'fHost', 'fUser', 'fPw'].forEach(x => $(x).value = ''); $('fPort').value = '22'; $('fVpn').checked = vpn.installed; $('fSave').checked = true; $('fRemember').checked = false; $('siteForm').classList.remove('hidden'); $('fHost').focus(); };
+$('newSiteBtn').onclick = () => { editIndex = -1; formOpen = true; ['fName', 'fHost', 'fUser', 'fPw'].forEach(x => $(x).value = ''); $('fPort').value = '22'; $('fVpnSel').value = (vpn.profiles || []).length === 1 ? vpn.profiles[0].name : ''; $('fAutoOff').checked = true; $('fVpnSel').onchange(); $('fSave').checked = true; $('fRemember').checked = false; $('siteForm').classList.remove('hidden'); $('fHost').focus(); };
 function editSite(s) {
   editIndex = s.i; formOpen = true;
   $('fName').value = s.name; $('fHost').value = s.host; $('fPort').value = s.port; $('fUser').value = s.user; $('fPw').value = '';
   $('fPw').placeholder = s.hasPw ? T('（已记住，留空 = 不变）', '(saved; leave empty to keep)') : '';
-  $('fVpn').checked = s.needVpn; $('fSave').checked = true; $('fRemember').checked = s.hasPw;
+  $('fVpnSel').value = s.vpn && vpnProfile(s.vpn) ? s.vpn : ''; $('fAutoOff').checked = s.autoOff !== false; $('fVpnSel').onchange(); $('fSave').checked = true; $('fRemember').checked = s.hasPw;
   $('siteForm').classList.remove('hidden');
 }
 function connectSite(s) {
@@ -355,7 +379,7 @@ $('fGo').onclick = () => {
   if (!host || !user) { $('pickMsg').textContent = T('请填写主机地址和账号', 'Please enter host and username'); return; }
   let pw = $('fPw').value;
   const o = { i: editIndex, name: $('fName').value.trim(), host: host, port: parseInt($('fPort').value, 10) || 22, user: user, pw: pw,
-    save: $('fSave').checked, remember: $('fRemember').checked, needVpn: $('fVpn').checked };
+    save: $('fSave').checked, remember: $('fRemember').checked, vpn: $('fVpnSel').value, autoOff: $('fAutoOff').checked };
   if (editIndex >= 0 && !pw) { const s = sites.find(x => x.i === editIndex); if (s && s.hasPw) { o.keepPw = true; delete o.pw; } }
   formOpen = false;
   startConnect(o);
@@ -463,16 +487,18 @@ function showPrompt(m) {
   }
 }
 
-function showVpnSheet() {
-  sheet('<h3>' + T('需要学校 VPN', 'School VPN needed') + '</h3>' +
-    '<div class="sub">' + T('这个连线要先在远端电脑连上学校 VPN（FortiClient）。可以让程式帮你按 FortiClient 的「连线」（FortiClient 要已存好密码），或切到远端桌面自己操作。连上后会自动继续登入。',
-      'This connection needs the school VPN (FortiClient) on the remote PC. Let the app press Connect in FortiClient (its password must be saved), or switch to remote desktop and do it yourself. Sign-in continues automatically once connected.') + '</div>' +
+let vpnSheetName = '';
+function showVpnSheet(name, why) {
+  vpnSheetName = name || '';
+  sheet('<h3>' + T('需要 VPN：', 'VPN needed: ') + esc(vpnSheetName) + '</h3>' +
+    '<div class="sub">' + T('这个连线要先在远端电脑连上 VPN。程式自动连线没有成功' + (why ? '：' + esc(why) : '。') + ' 可以再试一次，或切到远端桌面自己操作（例如输入验证码）。连上后会自动继续登入。',
+      'This connection needs the VPN on the remote PC. Connecting it automatically didn\'t work' + (why ? ': ' + esc(why) : '.') + ' Try again, or switch to remote desktop and finish it there (e.g. enter a code). Sign-in continues automatically once connected.') + '</div>' +
     '<div class="vpnline"><span id="vpnSheetState"></span></div>' +
-    '<div class="acts"><button id="vAuto">' + T('帮我按 FortiClient 的「连线」', 'Press Connect in FortiClient for me') + '</button>' +
+    '<div class="acts"><button id="vAuto">' + T('再试一次自动连线', 'Try connecting again') + '</button>' +
     '<button id="vDesk">' + T('切到远端桌面自己连（之后回来这页）', 'Switch to remote desktop (come back here after)') + '</button>' +
     '<button id="vCancel" class="danger">' + T('取消这次连线', 'Cancel this connection') + '</button></div>', false);
   setVpn(vpn);
-  $('vAuto').onclick = () => { send({ t: 'vpnconnect' }); $('vAuto').textContent = T('已送出，等待 VPN 连线…', 'Sent, waiting for VPN...'); pollVpnSheet(); };
+  $('vAuto').onclick = () => { send({ t: 'vpnconnect', name: vpnSheetName }); $('vAuto').textContent = T('已送出，等待 VPN 连线…', 'Sent, waiting for VPN...'); pollVpnSheet(); };
   $('vDesk').onclick = () => { location.href = '/'; };
   $('vCancel').onclick = () => { closeSheet(); backToPick(); };
   pollVpnSheet();
@@ -482,7 +508,8 @@ function pollVpnSheet() {
   pollVpnSheet.t = setTimeout(() => {
     if (!$('vpnSheetState')) return;
     send({ t: 'vpn' });
-    if (vpn.connected) { closeSheet(); termLine(T('VPN 已连线，继续登入…', 'VPN connected, signing in...'), 'ok'); return; }
+    const p = vpnProfile(vpnSheetName);
+    if (p ? p.connected : vpn.connected) { closeSheet(); termLine(T('VPN 已连线，继续登入…', 'VPN connected, signing in...'), 'ok'); return; }
     pollVpnSheet();
   }, 1500);
 }

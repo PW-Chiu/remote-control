@@ -252,15 +252,19 @@ Connect to any Linux machine you have an SSH account on — nothing is installed
 - "**Follow**" (on by default): the file panel follows the terminal's current folder almost instantly when you `cd` (bash, zsh and tcsh/csh).
 - "**Commands**" (Ctrl+Shift+H): a searchable list of common Linux shortcuts and commands, including vi / vim keys; type what you want to do in plain words (Chinese, Traditional or Simplified, or English). Double-click or Enter pastes the command into the terminal without running it.
 
-**School / company VPN (FortiClient)**: if the Linux machine is only reachable from the campus or lab network, connect the VPN first. RCClient helps with FortiClient VPN:
-- If the host cannot be reached and the VPN is not connected, RCClient **opens FortiClient for you**; click "Connect" there and RCClient continues signing in automatically once the VPN is up.
-- The bottom status bar shows the VPN state. "**Disconnect VPN**" presses FortiClient's Disconnect button for you (FortiClient's free version has no command line, so RCClient drives its window).
-- Your VPN password stays in FortiClient; RCClient never reads it.
+- The file panel zooms with **Ctrl + mouse wheel** (or Ctrl + = / - / 0), like the terminal; the size is remembered.
+
+**School / company VPN (works with any VPN app)**: if the Linux machine is only reachable from the campus, company or lab network, connect the VPN first. Every place uses a different VPN, so you choose:
+- "**VPN ▾ → VPN settings...**" at the bottom of the window (or "VPN settings..." in the connect window) picks the VPN app(s) this PC uses. Built in: **FortiClient, Cisco Secure Client / AnyConnect, GlobalProtect, OpenVPN GUI, OpenVPN Connect, WireGuard, Ivanti / Pulse Secure, Windows built-in VPN**; anything else via "Other app (choose)". The first time, VPN apps already installed on the PC are added automatically.
+- In a connection's settings, "**VPN**" says which VPN must be up first. If it isn't, the program **connects it for you**: it runs the connect command if there is one (e.g. Windows VPN, OpenVPN GUI), otherwise it opens the app and presses its Connect button. If the app asks for a password or code, finish it there; sign-in continues automatically.
+- "**Disconnect the VPN when done**": about 10 s after the last tab for that host closes, the VPN is disconnected. **Only a VPN the program connected is disconnected**; one you connected yourself is left alone.
+- Whether a VPN is up is detected from its network adapter name ("Adapter match"); known apps fill it in, for others use "Pick..." to choose from current adapters. For apps whose buttons can't be pressed automatically, enter their command-line connect / disconnect commands.
+- Your VPN password stays in the VPN app; RCClient never reads it.
 
 
 ### Linux on the iPad (web client)
 On the iPad web client, tap "**Linux (SSH)**" on the sign-in screen or in the ☰ menu (or open `http://<host Tailscale IP>:<port>/linux`). The SSH connection is made by the **host PC**; the iPad only displays it, so:
-- **Only the host PC needs the school VPN** (install FortiClient there and set up the school VPN); the iPad needs no VPN. For connections marked "Needs school VPN", if the PC's VPN is down the page asks you to deal with it: let the app press Connect in FortiClient (its password must be saved in FortiClient), or switch to remote desktop and connect yourself; sign-in continues automatically.
+- **Only the host PC needs the VPN** (choose the VPN app in RCClient on that PC); the iPad needs no VPN. If a connection has a VPN selected, the PC connects it for you; if that can't be done automatically (e.g. a code is needed) the page asks you to finish it over remote desktop, and sign-in continues automatically. "Disconnect the VPN when done" works here too.
 - The file panel (tap "Files" in portrait): tap folders to open; ⋯ or long-press for more (open/preview, download to iPad, rename, delete, cd here in the terminal); "Upload" picks files or photos from the iPad; "Follow" tracks the terminal folder; "Grid" shows thumbnails for finding images.
 - **Image viewer**: tap an image for full screen; pinch to zoom, double-tap to zoom, swipe left/right for previous/next, swipe down to close; "Download" saves to the iPad, long-press the image to add it to Photos.
 - Below the terminal are keys the iPad keyboard lacks (Esc, Tab, Ctrl, Alt, arrows...); "Copy text" lets you select terminal text; A− / A+ change the font size.

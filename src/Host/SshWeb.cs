@@ -1,4 +1,4 @@
-// 網頁版的「連 Linux（SSH）」：iPad 只負責顯示，真正的 SSH / SFTP 連線由這台電腦（被控端）建立。
+﻿// 網頁版的「連 Linux（SSH）」：iPad 只負責顯示，真正的 SSH / SFTP 連線由這台電腦（被控端）建立。
 // 所以學校 VPN 只要在這台電腦上連線（FortiClient），iPad 不需要裝 VPN。
 //
 // /ssh            WebSocket：第一則文字訊息是連線密碼（跟遠端桌面相同），之後
@@ -83,7 +83,9 @@ namespace RemoteControl
                         WebChannel c2 = ch;
                         ThreadPool.QueueUserWorkItem(delegate
                         {
-                            string err = FortiVpn.Connect();
+                            VpnProfile vp = VpnStore.Find(Str(m, "name"));
+                            if (vp == null) { List<VpnProfile> all = VpnStore.Load(); if (all.Count > 0) vp = all[0]; }
+                            string err = vp == null ? "这台电脑还没有设定 VPN（在这台电脑的 RCClient → 连 Linux → VPN 设定）" : Vpn.Connect(vp);
                             try
                             {
                                 Dictionary<string, object> r = VpnMsg();
@@ -127,7 +129,7 @@ namespace RemoteControl
                     SshSite s = sites[i];
                     Dictionary<string, object> d = new Dictionary<string, object>();
                     d["i"] = i; d["name"] = s.Name; d["host"] = s.Host; d["port"] = s.Port; d["user"] = s.User;
-                    d["hasPw"] = s.EncPassword.Length > 0; d["needVpn"] = s.NeedVpn; d["label"] = s.Label;
+                    d["hasPw"] = s.EncPassword.Length > 0; d["vpn"] = s.Vpn; d["autoOff"] = s.VpnAutoOff; d["label"] = s.Label;
                     list.Add(d);
                 }
             }
@@ -158,13 +160,13 @@ namespace RemoteControl
                 {
                     site = sites[i];
                     if (pw.Length == 0) pw = site.Password;
-                    if (m.ContainsKey("needVpn")) { site.NeedVpn = Bool(m, "needVpn"); SshStore.Save(sites); }
+                    if (m.ContainsKey("vpn")) { site.Vpn = Str(m, "vpn"); site.VpnAutoOff = !m.ContainsKey("autoOff") || Bool(m, "autoOff"); SshStore.Save(sites); }
                     return null;
                 }
                 SshSite s = i >= 0 && i < sites.Count ? sites[i] : new SshSite();
                 s.Name = Str(m, "name").Trim(); s.Host = Str(m, "host").Trim(); s.User = Str(m, "user").Trim();
                 s.Port = Int(m, "port", 22); if (s.Port <= 0 || s.Port > 65535) s.Port = 22;
-                s.NeedVpn = Bool(m, "needVpn");
+                s.Vpn = Str(m, "vpn"); s.VpnAutoOff = !m.ContainsKey("autoOff") || Bool(m, "autoOff");
                 if (s.Host.Length == 0 || s.User.Length == 0) return "请填写主机地址和账号";
                 if (Bool(m, "keepPw") && s.EncPassword.Length > 0) pw = s.Password;   // 修改設定但沒輸入新密碼：沿用記住的密碼
                 else if (Bool(m, "remember")) s.Password = pw; else s.EncPassword = "";
@@ -181,8 +183,18 @@ namespace RemoteControl
         internal static Dictionary<string, object> VpnMsg()
         {
             Dictionary<string, object> m = Msg("vpn");
-            m["installed"] = FortiVpn.Installed;
-            m["connected"] = FortiVpn.Connected;
+            List<object> list = new List<object>();
+            bool any = false;
+            foreach (VpnProfile p in VpnStore.Load())
+            {
+                Dictionary<string, object> d = new Dictionary<string, object>();
+                bool on = p.Connected; any |= on;
+                d["name"] = p.Name; d["connected"] = on; d["auto"] = p.CanAuto;
+                list.Add(d);
+            }
+            m["profiles"] = list;
+            m["installed"] = list.Count > 0;
+            m["connected"] = any;
             return m;
         }
 
@@ -518,22 +530,30 @@ namespace RemoteControl
         {
             try
             {
-                // 這台主機需要學校 VPN：沒連就請網頁處理（自動按 FortiClient 的連線，或到遠端桌面操作）
-                if (Site.NeedVpn && FortiVpn.Installed && !FortiVpn.Connected)
+                // 這台主機要先連 VPN：沒連就自動幫忙連；自動連不上就請網頁處理（到遠端桌面操作），程式繼續等
+                VpnProfile vp = VpnStore.Find(Site.Vpn);
+                if (Site.Vpn.Length > 0 && vp == null) Say("找不到 VPN 设定「" + Site.Vpn + "」，直接连线。", "warn");
+                if (vp != null && !vp.Connected)
                 {
-                    Send(SshWeb.Msg("needvpn"));
-                    Say("这台主机需要学校 VPN，但这台电脑的 FortiClient 还没连线。", "warn");
-                    DateTime end = DateTime.UtcNow.AddMinutes(5);
-                    while (!Disposed && DateTime.UtcNow < end && !FortiVpn.Connected) Thread.Sleep(1000);
+                    Say("这台主机需要 VPN（" + vp.Name + "），正在这台电脑上自动连线…", "warn");
+                    string err = Vpn.Connect(vp);
+                    if (err != null && !vp.Connected)
+                    {
+                        Send(SshWeb.Msg("needvpn", "name", vp.Name, "text", err));
+                        Say(err, "warn");
+                        DateTime end = DateTime.UtcNow.AddMinutes(5);
+                        while (!Disposed && DateTime.UtcNow < end && !vp.Connected) Thread.Sleep(1000);
+                    }
                     if (Disposed) return;
-                    if (!FortiVpn.Connected) throw new Exception("等了 5 分钟 VPN 还是没有连线。");
+                    if (!vp.Connected) throw new Exception("等了 5 分钟 VPN 还是没有连线。");
                     Say("VPN 已连线，继续登入…", "ok");
                     WaitReachable(30);
                 }
-                else if (!Reachable(4000))
+                if (vp != null && vpnHeld == null) { vpnHeld = vp; Vpn.Acquire(vp); }
+                if (!Reachable(4000))
                 {
-                    if (FortiVpn.Installed && FortiVpn.Connected && WaitReachable(20)) { }
-                    else throw new Exception("连不到 " + Site.Host + ":" + Site.Port + "。" + (FortiVpn.Installed && !FortiVpn.Connected ? "这台电脑的 VPN 没有连线，学校主机可能要先连 VPN。" : "请确认地址、端口是否正确。"));
+                    if (vp != null && vp.Connected && WaitReachable(20)) { }
+                    else throw new Exception("连不到 " + Site.Host + ":" + Site.Port + "。" + (vp == null ? "若这台主机要先连学校 / 公司 VPN，请在连线设定选择 VPN。" : "请确认地址、端口是否正确。"));
                 }
                 if (Disposed) return;
                 Say("正在登入 " + Site.User + "@" + Site.Host + " …", "info");
@@ -570,7 +590,7 @@ namespace RemoteControl
                 if (ex is SshAuthenticationException)
                 {
                     msg = "登入被拒绝：账号或密码错误（" + ex.Message + "）";
-                    if (FortiVpn.Installed && !FortiVpn.Connected) msg += "。这台电脑的 VPN 没有连线，学校主机可能拒绝校外登入。";
+                    if (Site.Vpn.Length == 0) msg += "。若这台主机只接受学校 / 公司网路登入，请在连线设定选择要先连的 VPN。";
                 }
                 else if (ex is SshConnectionException && ex.Message.IndexOf("host key", StringComparison.OrdinalIgnoreCase) >= 0) msg = "已取消：没有信任这台主机的金钥。";
                 Send(SshWeb.Msg("failed", "text", msg));
@@ -835,10 +855,17 @@ namespace RemoteControl
             t.Start();
         }
 
+        VpnProfile vpnHeld;   // 這個連線用的 VPN（結束時釋放，可能自動中斷）
+
         public void Close()
         {
             if (Disposed) return;
             Disposed = true;
+            if (vpnHeld != null)
+            {
+                Vpn.Release(vpnHeld, Site.VpnAutoOff, delegate (string msg) { RemoteControl.Log.Write("網頁版 Linux：" + msg); });
+                vpnHeld = null;
+            }
             SshWeb.Remove(this);
             answered.Set();
             try { if (watch != null) watch.Dispose(); } catch { }

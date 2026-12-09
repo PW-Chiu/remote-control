@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -20,7 +20,7 @@ namespace RemoteControl
         readonly TextBox pathBox = new TextBox();
         readonly ListView view = new ListView();
         readonly ImageList icons = new ImageList();
-        readonly ToolStripButton followBtn = new ToolStripButton();
+        readonly ToggleSwitch followBtn = new ToggleSwitch();
         readonly Label status = new Label();
         readonly ProgressBar progress = new ProgressBar();
         SftpClient sftp;
@@ -36,7 +36,8 @@ namespace RemoteControl
         {
             Font = new Font("Microsoft JhengHei UI", 9f);
 
-            ToolStrip bar = new ToolStrip(); bar.GripStyle = ToolStripGripStyle.Hidden; bar.Dock = DockStyle.Top;
+            BackColor = Theme.Window;
+            ToolStrip bar = new ToolStrip(); bar.GripStyle = ToolStripGripStyle.Hidden; bar.Dock = DockStyle.Top; Theme.Style(bar);
             bar.Items.Add(Btn("↑", L.T("上一層", "Up one level"), delegate { GoUp(); }));
             bar.Items.Add(Btn("⟳", L.T("重新整理", "Refresh"), delegate { Navigate(cwd); }));
             bar.Items.Add(Btn("⌂", L.T("家目錄", "Home folder"), delegate { Navigate(home); }));
@@ -45,10 +46,11 @@ namespace RemoteControl
             bar.Items.Add(Btn(L.T("下載", "Download"), L.T("把選取的檔案/資料夾下載到這台電腦", "Download selected files/folders to this PC"), delegate { DownloadSelected(); }));
             bar.Items.Add(Btn(L.T("新資料夾", "New folder"), L.T("在目前資料夾建立新資料夾", "Create a folder here"), delegate { NewFolder(); }));
             bar.Items.Add(Btn(L.T("刪除", "Delete"), L.T("刪除選取的項目", "Delete selected items"), delegate { DeleteSelected(); }));
-            followBtn.Text = L.T("跟隨", "Follow"); followBtn.CheckOnClick = true; followBtn.Checked = true;
-            followBtn.ToolTipText = L.T("檔案欄自動跟著終端機目前所在的資料夾", "Follow the terminal's current folder");
+            followBtn.Text = L.T("跟隨", "Follow"); followBtn.Checked = true; followBtn.AutoSize = true; followBtn.BackColor = Theme.Window;
+            ToolStripControlHost followHost = new ToolStripControlHost(followBtn); followHost.Margin = new Padding(4, 1, 2, 1);
+            followHost.ToolTipText = L.T("檔案欄自動跟著終端機目前所在的資料夾", "Follow the terminal's current folder");
             bar.Items.Add(new ToolStripSeparator());
-            bar.Items.Add(followBtn);
+            bar.Items.Add(followHost);
 
             pathBox.Dock = DockStyle.Top;
             pathBox.KeyDown += delegate (object o, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Navigate(pathBox.Text.Trim()); } };
@@ -95,10 +97,37 @@ namespace RemoteControl
             progress.Dock = DockStyle.Bottom; progress.Height = 6; progress.Visible = false;
             bottom.Controls.Add(status); bottom.Controls.Add(progress);
 
-            Controls.Add(view);
-            Controls.Add(pathBox);
+            // 圓角：路徑欄、檔案清單都放在圓角外框裡
+            Panel pathWrap = new Panel(); pathWrap.Dock = DockStyle.Top; pathWrap.Height = 36; pathWrap.Padding = new Padding(6, 3, 6, 5); pathWrap.BackColor = Theme.Window;
+            pathBox.Dock = DockStyle.Fill; pathWrap.Controls.Add(pathBox);
+            CardPanel card = new CardPanel(); card.Dock = DockStyle.Fill; card.Padding = new Padding(6);
+            Panel cardWrap = new Panel(); cardWrap.Dock = DockStyle.Fill; cardWrap.Padding = new Padding(6, 0, 6, 0); cardWrap.BackColor = Theme.Window;
+            view.BorderStyle = BorderStyle.None; view.Dock = DockStyle.Fill;
+            card.Controls.Add(view); cardWrap.Controls.Add(card);
+            bottom.BackColor = Theme.Window; bottom.Padding = new Padding(8, 0, 8, 0); status.ForeColor = Theme.Muted;
+
+            Controls.Add(cardWrap);
+            Controls.Add(pathWrap);
             Controls.Add(bar);
             Controls.Add(bottom);
+            RoundHost.Wrap(pathBox);
+
+            // Ctrl + 滾輪（或 Ctrl + = / - / 0）放大縮小檔案清單
+            view.MouseWheel += delegate (object o, MouseEventArgs e)
+            {
+                if ((ModifierKeys & Keys.Control) == 0) return;
+                HandledMouseEventArgs h = e as HandledMouseEventArgs;
+                if (h != null) h.Handled = true;
+                SetZoom(zoom + (e.Delta > 0 ? 0.1f : -0.1f));
+            };
+            view.KeyDown += delegate (object o, KeyEventArgs e)
+            {
+                if (!e.Control) return;
+                if (e.KeyCode == Keys.Oemplus || e.KeyCode == Keys.Add) { SetZoom(zoom + 0.1f); e.Handled = true; }
+                else if (e.KeyCode == Keys.OemMinus || e.KeyCode == Keys.Subtract) { SetZoom(zoom - 0.1f); e.Handled = true; }
+                else if (e.KeyCode == Keys.D0 || e.KeyCode == Keys.NumPad0) { SetZoom(1f); e.Handled = true; }
+            };
+            if (Math.Abs(zoom - 1f) > 0.01f) ApplyZoom(1f);
             SetStatus(L.T("連線中…", "Connecting..."));
             AddIcon("dir", true, "");
             AddIcon("up", true, "");
@@ -329,20 +358,74 @@ namespace RemoteControl
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SHGetFileInfo(string path, uint attr, ref SHFILEINFO info, uint size, uint flags);
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
 
+        // ===== 放大縮小（所有分頁共用，記在 %APPDATA%\RemoteControl\ssh-zoom.txt）=====
+
+        static float zoom = LoadZoom();
+        static string ZoomFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemoteControl", "ssh-zoom.txt"); } }
+        static float LoadZoom()
+        {
+            try { float z; if (float.TryParse(File.ReadAllText(ZoomFile).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out z)) return Math.Max(0.8f, Math.Min(2.5f, z)); }
+            catch { }
+            return 1f;
+        }
+
+        void SetZoom(float z)
+        {
+            z = (float)Math.Round(Math.Max(0.8f, Math.Min(2.5f, z)), 1);
+            if (Math.Abs(z - zoom) < 0.01f) return;
+            float old = zoom; zoom = z;
+            ApplyZoom(old);
+            try { File.WriteAllText(ZoomFile, z.ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch { }
+            SetStatus(L.T("檔案清單大小：", "File list size: ") + (int)Math.Round(z * 100) + "%");
+        }
+
+        void ApplyZoom(float old)
+        {
+            view.BeginUpdate();
+            try
+            {
+                view.Font = new Font(Font.FontFamily, 9f * zoom);
+                int px = Math.Max(16, (int)Math.Round(16 * zoom));
+                if (icons.ImageSize.Width != px)
+                {
+                    view.SmallImageList = null;
+                    iconIndex.Clear(); icons.Images.Clear();
+                    icons.ImageSize = new Size(px, px);
+                    AddIcon("dir", true, ""); AddIcon("up", true, "");
+                    view.SmallImageList = icons;
+                    foreach (ListViewItem it in view.Items)
+                    {
+                        ISftpFile f = it.Tag as ISftpFile;
+                        if (f != null) it.ImageIndex = IconFor(f); else it.ImageKey = "up";
+                    }
+                }
+                foreach (ColumnHeader c in view.Columns) c.Width = Math.Max(30, (int)Math.Round(c.Width * zoom / old));
+            }
+            finally { view.EndUpdate(); }
+        }
+
         int AddIcon(string key, bool dir, string ext)
         {
             int idx;
             if (iconIndex.TryGetValue(key, out idx)) return idx;
             SHFILEINFO info = new SHFILEINFO();
             // SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES
-            IntPtr r = SHGetFileInfo(dir ? "folder" : "file" + ext, dir ? 0x10u : 0x80u, ref info, (uint)Marshal.SizeOf(info), 0x100 | 0x1 | 0x10);
+            int px = icons.ImageSize.Width;
+            // 放大時改拿 32px 的大圖示再縮放，比較清楚
+            IntPtr r = SHGetFileInfo(dir ? "folder" : "file" + ext, dir ? 0x10u : 0x80u, ref info, (uint)Marshal.SizeOf(info), 0x100 | (px > 16 ? 0x0u : 0x1u) | 0x10);
             Image img;
             if (r != IntPtr.Zero && info.hIcon != IntPtr.Zero)
             {
-                using (Icon ic = Icon.FromHandle(info.hIcon)) img = ic.ToBitmap();
+                using (Icon ic = Icon.FromHandle(info.hIcon))
+                using (Bitmap src = ic.ToBitmap())
+                {
+                    Bitmap b = new Bitmap(px, px);
+                    using (Graphics g = Graphics.FromImage(b)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(src, 0, 0, px, px); }
+                    img = b;
+                }
                 DestroyIcon(info.hIcon);
             }
-            else img = new Bitmap(16, 16);
+            else img = new Bitmap(px, px);
             icons.Images.Add(key, img);
             idx = icons.Images.Count - 1;
             iconIndex[key] = idx;
