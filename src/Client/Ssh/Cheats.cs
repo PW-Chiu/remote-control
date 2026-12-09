@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -11,7 +11,8 @@ namespace RemoteControl
     class Cheat
     {
         public string Category, Command, Desc, Keywords;
-        public bool IsKey;           // 快捷鍵（按的），不是打的指令
+        public bool IsKey;  // 快捷鍵（按的），不是打的指令
+        public string Show { get { return L.En ? CheatsEn.Command(Command) : Command; } }   // 依語言顯示 / 貼上的指令
         internal string NCmd, NText, NCat; // 搜尋用（轉繁體、小寫）
     }
 
@@ -49,17 +50,17 @@ namespace RemoteControl
             top.Controls.Add(hint); top.Controls.Add(search);
 
             view.Dock = DockStyle.Fill; view.View = View.Details; view.FullRowSelect = true; view.HideSelection = false;
-            view.Columns.Add(L.T("指令 / 快捷鍵", "Command / key"), 300);
-            view.Columns.Add(L.T("說明", "What it does"), 440);
-            view.Columns.Add(L.T("分類", "Category"), 120);
+            view.Columns.Add(L.T("指令 / 快捷鍵", "Command / key"), 290);
+            view.Columns.Add(L.T("說明", "What it does"), 420);
+            view.Columns.Add(L.T("分類", "Category"), L.En ? 190 : 120);
             view.ItemActivate += delegate { if (view.SelectedItems.Count > 0) Use(view.SelectedItems[0]); };
             view.KeyDown += delegate (object o, KeyEventArgs e)
             {
-                if (e.Control && e.KeyCode == Keys.C && view.SelectedItems.Count > 0) { Clipboard.SetText(((Cheat)view.SelectedItems[0].Tag).Command); e.Handled = true; }
+                if (e.Control && e.KeyCode == Keys.C && view.SelectedItems.Count > 0) { Clipboard.SetText(((Cheat)view.SelectedItems[0].Tag).Show); e.Handled = true; }
             };
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add(L.T("貼到終端機", "Paste into terminal"), null, delegate { if (view.SelectedItems.Count > 0) Use(view.SelectedItems[0]); });
-            menu.Items.Add(L.T("複製", "Copy"), null, delegate { if (view.SelectedItems.Count > 0) Clipboard.SetText(((Cheat)view.SelectedItems[0].Tag).Command); });
+            menu.Items.Add(L.T("複製", "Copy"), null, delegate { if (view.SelectedItems.Count > 0) Clipboard.SetText(((Cheat)view.SelectedItems[0].Tag).Show); });
             view.ContextMenuStrip = menu;
 
             Controls.Add(view); Controls.Add(top);
@@ -85,10 +86,10 @@ namespace RemoteControl
             if (c.IsKey)
             {
                 // 快捷鍵不能貼：提醒在終端機按
-                MessageBox.Show(this, L.T("這是快捷鍵：請在終端機裡直接按 ", "This is a key shortcut: press it in the terminal: ") + c.Command, Text);
+                MessageBox.Show(this, L.T("這是快捷鍵：請在終端機裡直接按 ", "This is a key shortcut: press it in the terminal: ") + c.Show, Text);
                 return;
             }
-            insert(c.Command);
+            insert(c.Show);
             Hide();
         }
 
@@ -99,7 +100,7 @@ namespace RemoteControl
             view.Items.Clear();
             foreach (Cheat c in list)
             {
-                ListViewItem it = new ListViewItem(new string[] { c.Command, c.Desc, c.Category });
+                ListViewItem it = new ListViewItem(L.En ? new string[] { c.Show, CheatsEn.Desc(c.Desc), CheatsEn.Category(c.Category) } : new string[] { c.Command, c.Desc, c.Category });
                 it.Tag = c;
                 if (c.IsKey) it.ForeColor = Color.MediumBlue;
                 view.Items.Add(it);
@@ -209,7 +210,7 @@ namespace RemoteControl
         static void Add(string cat, string cmd, string desc, string kw, bool isKey)
         {
             Cheat c = new Cheat(); c.Category = cat; c.Command = cmd; c.Desc = desc; c.Keywords = kw; c.IsKey = isKey;
-            c.NCmd = Norm(cmd); c.NText = Norm(desc + " " + kw); c.NCat = Norm(cat);
+            c.NCmd = Norm(cmd); c.NText = Norm(desc + " " + kw + " " + CheatsEn.Desc(desc) + " " + CheatsEn.Command(cmd)); c.NCat = Norm(cat + " " + CheatsEn.Category(cat));
             list.Add(c);
         }
 
