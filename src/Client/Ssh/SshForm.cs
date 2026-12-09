@@ -644,7 +644,8 @@ namespace RemoteControl
                 return;
             }
             watchTick++;
-            if (files.Follow && shellPid > 0 && watchTick % 2 == 0) PollCwd();
+            if (cwdWatcherAlive) ApplyCwd();      // 即時監看中：只要套用最新位置（例如剛打開「跟隨」）
+            else if (files.Follow && shellPid > 0 && watchTick % 2 == 0) PollCwd();
             // 一開始沒找到 shell（例如登入腳本跑比較久）：每 10 秒再找一次
             else if (files.Follow && shellPid == 0 && watchTick % 10 == 5 && !findingPid)
             {
@@ -655,6 +656,55 @@ namespace RemoteControl
 
         bool polling;
         volatile bool findingPid;
+        volatile bool cwdWatcherAlive;
+        string appliedCwd = "";
+
+        void ApplyCwd()
+        {
+            string d = lastCwd;
+            if (files.Follow && d.Length > 0 && d != appliedCwd) { appliedCwd = d; files.FollowTo(d); }
+            else if (!files.Follow) appliedCwd = "";
+        }
+
+        /// <summary>
+        /// 在主機上跑一個小迴圈，每 0.25 秒看一次 shell 的目前資料夾，有變才送回來。
+        /// 比每 2 秒開一次指令快很多（cd 之後幾乎馬上跟上），而且只佔一條 SSH 通道。
+        /// 用 sh -c '...' 包起來，登入 shell 是 tcsh/csh 也能跑。
+        /// </summary>
+        void StartCwdWatcher(SshClient c, int pid)
+        {
+            Thread t = new Thread(delegate ()
+            {
+                SshCommand cmd = null;
+                try
+                {
+                    string script = "o=; while d=`readlink /proc/" + pid + "/cwd`; do if [ \"$d\" != \"$o\" ]; then echo \"$d\"; o=$d; fi; sleep 0.25 2>/dev/null || sleep 1; done";
+                    cmd = c.CreateCommand("sh -c '" + script + "'");
+                    IAsyncResult ar = cmd.BeginExecute();
+                    cwdWatcherAlive = true;
+                    using (StreamReader r = new StreamReader(cmd.OutputStream, Utf8))
+                    {
+                        while (!disposed && c == client && c.IsConnected && !ar.IsCompleted)
+                        {
+                            string line = r.ReadLine();
+                            if (line == null) { Thread.Sleep(50); continue; }
+                            line = line.Trim();
+                            if (!line.StartsWith("/")) continue;
+                            lastCwd = line;
+                            BeginInvokeSafe(delegate { ApplyCwd(); });
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    cwdWatcherAlive = false;
+                    try { if (cmd != null) { cmd.CancelAsync(); cmd.Dispose(); } } catch { }
+                }
+            });
+            t.IsBackground = true; t.Name = "cwd-watch";
+            t.Start();
+        }
         void PollCwd()
         {
             if (polling) return;
@@ -673,7 +723,7 @@ namespace RemoteControl
                         if (dir.StartsWith("/") && dir != lastCwd)
                         {
                             lastCwd = dir;
-                            BeginInvokeSafe(delegate { files.FollowTo(dir); });
+                            BeginInvokeSafe(delegate { ApplyCwd(); });
                         }
                     }
                 }
@@ -705,7 +755,7 @@ namespace RemoteControl
                             int pid; long age;
                             if (int.TryParse(f[0], out pid) && long.TryParse(f[1], out age) && age < bestAge) { best = pid; bestAge = age; }
                         }
-                        if (best > 0) { shellPid = best; return; }
+                        if (best > 0) { shellPid = best; StartCwdWatcher(client, best); return; }
                     }
                 }
                 catch { }
@@ -718,7 +768,7 @@ namespace RemoteControl
             try { watch.Stop(); } catch { }
             ShellStream s = shell; shell = null; channel = null;
             SshClient c = client; client = null;
-            shellPid = 0; lastCwd = "";
+            shellPid = 0; lastCwd = ""; appliedCwd = "";
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try { if (s != null) s.Dispose(); } catch { }

@@ -44,7 +44,7 @@ namespace RemoteControl
                 else if (e.KeyCode == Keys.Enter && view.Items.Count > 0) { Use(view.Items[0]); e.Handled = e.SuppressKeyPress = true; }
             };
             hint.Dock = DockStyle.Bottom; hint.Height = 22; hint.ForeColor = Color.DimGray;
-            hint.Text = L.T("用白話描述想做的事，例如：解壓縮、看硬碟空間、找檔案、強制結束程式、搜尋上一個指令。雙擊或 Enter 把指令貼到終端機（不會自動執行）。",
+            hint.Text = L.T("用白話描述想做的事，例如：解壓縮、看硬碟空間、找檔案、強制結束程式、搜尋上一個指令。雙擊或 Enter 把指令貼到終端機（不會自動執行）；「:」開頭的 vim 命令要在 vim 開著時貼。",
                             "Describe what you want: extract, disk space, find file, kill process... Double-click or Enter pastes the command into the terminal (not run).");
             top.Controls.Add(hint); top.Controls.Add(search);
 
@@ -151,6 +151,13 @@ namespace RemoteControl
             }
             q = split.ToString();
 
+            bool viContext = false;
+            {
+                string[] tk = q.Split(new char[] { ' ', '	', '，', ',', '、', '?', '？' }, StringSplitOptions.RemoveEmptyEntries);
+                bool hasVi = false, hasOther = false;
+                foreach (string t in tk) { if (t == "vi" || t == "vim") hasVi = true; else if (!IsFiller(t)) hasOther = true; }
+                viContext = hasVi && hasOther;
+            }
             List<KeyValuePair<double, Cheat>> scored = new List<KeyValuePair<double, Cheat>>();
             string[] tokens = q.Split(new char[] { ' ', '\t', '，', ',', '、', '?', '？' }, StringSplitOptions.RemoveEmptyEntries);
             foreach (Cheat c in all)
@@ -159,6 +166,8 @@ namespace RemoteControl
                 foreach (string t in tokens)
                 {
                     if (IsFiller(t)) continue;
+                    // 「vi / vim」加上其他詞（例如「vim 存檔」）：只當作範圍，vim 類的加分，不拿來比對指令名稱
+                    if (viContext && (t == "vi" || t == "vim")) { if (c.NCat.Contains("vim")) score += 4; continue; }
                     if (c.NCmd.StartsWith(t)) score += 12;
                     else if (c.NCmd.Contains(t)) score += 8;
                     if (c.NText.Contains(t)) score += 6 + t.Length;
@@ -169,6 +178,7 @@ namespace RemoteControl
                     foreach (char ch in t)
                         if (IsCjk(ch) && Filler.IndexOf(ch) < 0 && c.NText.IndexOf(ch) >= 0) score += 0.6;
                 }
+                if (viContext && !c.NCat.Contains("vim")) score *= 0.4;   // 問 vim 的事：vim 以外的往後排
                 if (score >= 1.5) scored.Add(new KeyValuePair<double, Cheat>(score, c));
             }
             // 分數高的在前；同分保持原本順序
@@ -190,7 +200,7 @@ namespace RemoteControl
             new[] { "信息", "資訊" }, new[] { "運行", "執行" }, new[] { "打開", "開啟 看" }, new[] { "關閉", "結束" },
             new[] { "查找", "搜尋 找" }, new[] { "搜索", "搜尋" }, new[] { "粘貼", "貼上" }, new[] { "拷貝", "複製" },
             new[] { "重命名", "改名" }, new[] { "後台", "背景" }, new[] { "斷開", "斷線" }, new[] { "退出", "離開 結束" },
-            new[] { "上傳", "上傳 傳檔" }, new[] { "下載", "下載" }, new[] { "光標", "游標" }, new[] { "快捷鍵", "快捷鍵" },
+            new[] { "上傳", "上傳 傳檔" }, new[] { "下載", "下載" }, new[] { "光標", "游標" }, new[] { "注釋", "註解" }, new[] { "復制", "複製" }, new[] { "复制", "複製" }, new[] { "最后", "最後" }, new[] { "之后", "之後" }, new[] { "前后", "前後" }, new[] { "撤銷", "復原" }, new[] { "快捷鍵", "快捷鍵" },
         };
 
         static List<Cheat> list;
@@ -260,7 +270,92 @@ namespace RemoteControl
             C(V, "wc -l 檔名", "算檔案有幾行", "幾行 行數 計算 統計 count lines");
             C(V, "diff 檔案1 檔案2", "比較兩個檔案的差異", "比較 差異 不同 diff compare");
             C(V, "nano 檔名", "用 nano 編輯檔案（Ctrl+O 存檔、Ctrl+X 離開）", "編輯 修改 文字 編輯器 edit editor 簡單");
-            C(V, "vim 檔名", "用 vim 編輯（i 輸入、Esc 後 :wq 存檔離開、:q! 不存離開）", "編輯 修改 vim vi 編輯器 edit 存檔 離開");
+
+            // ===== vi / vim：大部分是在 vim 裡按的鍵（不能貼）；「:」開頭的命令可以貼進正在執行的 vim，再按 Enter =====
+            string M = "vi / vim 模式與存檔";
+            C(M, "vim 檔名", "用 vim 開啟 / 建立檔案", "vi vim 開啟 編輯 打開 建立 檔案 editor");
+            C(M, "vim +行號 檔名", "開啟檔案並跳到第幾行", "vi vim 開啟 跳到 行號 line");
+            C(M, "vim -R 檔名", "唯讀模式開啟（不會改到檔案）", "vi vim 唯讀 只看 readonly view");
+            C(M, "vimdiff 檔案1 檔案2", "左右並排比較兩個檔案", "vi vim 比較 差異 diff 並排");
+            K(M, "Esc", "回到一般模式（按錯不知道在哪個模式就先按 Esc）", "vi vim 一般模式 normal mode 離開 輸入 退出 模式 卡住");
+            K(M, "i", "在游標前開始輸入（進入輸入模式）", "vi vim 輸入 插入 打字 insert mode 編輯 開始");
+            K(M, "a", "在游標後開始輸入", "vi vim 輸入 後面 append insert");
+            K(M, "I / A", "在行首 / 行尾開始輸入", "vi vim 輸入 行首 行尾 開頭 最後 insert append");
+            K(M, "o / O", "在下面 / 上面新增一行並開始輸入", "vi vim 新增 一行 換行 下一行 上一行 open line");
+            K(M, "v", "開始選取（字元）", "vi vim 選取 反白 visual 選擇");
+            K(M, "V", "整行選取", "vi vim 選取 整行 visual line 選擇");
+            K(M, "Ctrl+V", "區塊（直行）選取", "vi vim 選取 區塊 直行 欄 column block visual 多行");
+            K(M, "R", "取代模式（直接覆寫文字）", "vi vim 取代 覆寫 replace mode");
+            C(M, ":w", "存檔", "vi vim 存檔 儲存 保存 save write");
+            C(M, ":wq", "存檔並離開（也可以按 ZZ）", "vi vim 存檔 離開 退出 關閉 save quit exit");
+            C(M, ":q", "離開（沒修改時）", "vi vim 離開 退出 關閉 quit exit");
+            C(M, ":q!", "不存檔強制離開", "vi vim 不存檔 強制 離開 放棄 退出 quit force discard");
+            C(M, ":w 新檔名", "另存新檔", "vi vim 另存 新檔 save as");
+            C(M, ":w !sudo tee %", "忘了用 sudo 開檔時，用管理員權限存檔", "vi vim sudo 管理員 權限 存檔 唯讀 readonly permission");
+            C(M, ":e 檔名", "開啟另一個檔案", "vi vim 開啟 另一個 檔案 edit open");
+            C(M, ":e!", "放棄修改，重新載入檔案", "vi vim 放棄 修改 重新載入 還原 reload revert");
+
+            string Mv = "vi / vim 移動";
+            K(Mv, "h j k l", "左 下 上 右（方向鍵也可以）", "vi vim 移動 游標 方向 左右 上下 move cursor");
+            K(Mv, "w / b", "跳到下一個 / 上一個字的開頭", "vi vim 移動 單字 下一個字 上一個字 word");
+            K(Mv, "e", "跳到這個字的結尾", "vi vim 移動 單字 結尾 end word");
+            K(Mv, "0 / ^ / $", "跳到行首 / 第一個非空白字 / 行尾", "vi vim 行首 行尾 開頭 最後 移動 line start end");
+            K(Mv, "gg / G", "跳到檔案開頭 / 結尾", "vi vim 開頭 結尾 第一行 最後一行 檔案 top bottom");
+            K(Mv, "數字G（例 50G）或 :50", "跳到第幾行", "vi vim 跳到 行號 第幾行 goto line");
+            K(Mv, "Ctrl+F / Ctrl+B", "往下 / 往上翻一頁", "vi vim 翻頁 下一頁 上一頁 page down up scroll");
+            K(Mv, "Ctrl+D / Ctrl+U", "往下 / 往上翻半頁", "vi vim 翻頁 半頁 scroll half");
+            K(Mv, "%", "跳到對應的括號", "vi vim 括號 對應 配對 bracket match");
+            K(Mv, "H / M / L", "跳到畫面頂端 / 中間 / 底部", "vi vim 畫面 頂端 中間 底部 screen");
+            K(Mv, "zz", "把目前這行捲到畫面中間", "vi vim 置中 畫面 中間 center");
+            K(Mv, "f字元 / t字元", "在這行往右跳到某個字元（; 跳下一個）", "vi vim 跳到 字元 find char 行內");
+            K(Mv, "Ctrl+O / Ctrl+I", "跳回 / 跳往之前的位置", "vi vim 跳回 上一個位置 返回 jump back");
+            K(Mv, "ma / 'a", "設定書籤 a / 跳回書籤 a", "vi vim 書籤 標記 mark bookmark");
+
+            string Ed = "vi / vim 編輯";
+            K(Ed, "x", "刪除游標上的字元", "vi vim 刪除 字元 一個字 delete char");
+            K(Ed, "dd", "刪除（剪下）整行", "vi vim 刪除 剪下 整行 一行 delete cut line");
+            K(Ed, "數字dd（例 5dd）", "刪除（剪下）好幾行", "vi vim 刪除 剪下 多行 幾行 delete lines");
+            K(Ed, "dw / d$ / dG", "刪除一個字 / 到行尾 / 到檔案結尾", "vi vim 刪除 單字 到行尾 到結尾 delete");
+            K(Ed, "D", "刪除到行尾", "vi vim 刪除 到行尾 後面 delete end");
+            K(Ed, "yy", "複製整行", "vi vim 複製 整行 一行 copy yank line");
+            K(Ed, "數字yy（例 3yy）", "複製好幾行", "vi vim 複製 多行 幾行 copy yank lines");
+            K(Ed, "yw / y$", "複製一個字 / 到行尾", "vi vim 複製 單字 到行尾 copy yank");
+            K(Ed, "p / P", "貼上在游標後 / 前", "vi vim 貼上 paste put");
+            K(Ed, "u", "復原", "vi vim 復原 還原 上一步 undo 撤銷");
+            K(Ed, "Ctrl+R", "重做（取消復原）", "vi vim 重做 取消復原 redo 下一步");
+            K(Ed, ".", "重複上一個編輯動作", "vi vim 重複 再一次 上一個動作 repeat");
+            K(Ed, "cw / cc / C", "改寫一個字 / 整行 / 到行尾（刪掉並進入輸入）", "vi vim 改寫 修改 取代 change word line");
+            K(Ed, "r字元", "把游標上的字元換成另一個", "vi vim 取代 換 字元 replace char");
+            K(Ed, "J", "把下一行接到這一行後面", "vi vim 合併 接 兩行 join lines");
+            K(Ed, ">> / <<", "整行縮排 / 取消縮排", "vi vim 縮排 tab indent 取消縮排 unindent");
+            K(Ed, "選取後 > / <", "選取範圍縮排 / 取消縮排", "vi vim 縮排 多行 indent 選取");
+            K(Ed, "gg=G", "整個檔案自動排版縮排", "vi vim 排版 自動縮排 格式化 format indent");
+            K(Ed, "~", "切換大小寫", "vi vim 大小寫 大寫 小寫 case");
+            K(Ed, "選取後 d / y / c", "刪除 / 複製 / 改寫選取的內容", "vi vim 選取 刪除 複製 改寫 visual");
+            K(Ed, "Ctrl+V 選多行 → I → 打字 → Esc", "在多行前面一次加上同樣的文字（例如註解 #）", "vi vim 多行 註解 一次 批次 加 comment block insert");
+            C(Ed, ":set paste", "貼上前先開這個，避免貼上時縮排亂掉（:set nopaste 關掉）", "vi vim 貼上 縮排 亂掉 跑掉 paste 格式");
+
+            string Se = "vi / vim 搜尋與取代";
+            K(Se, "/文字", "往下搜尋", "vi vim 搜尋 找 尋找 文字 search find");
+            K(Se, "?文字", "往上搜尋", "vi vim 搜尋 往上 反向 search backward");
+            K(Se, "n / N", "下一個 / 上一個搜尋結果", "vi vim 搜尋 下一個 上一個 next previous");
+            K(Se, "* / #", "搜尋游標上的這個字（往下 / 往上）", "vi vim 搜尋 這個字 游標 word search");
+            C(Se, ":%s/舊/新/g", "整個檔案的「舊」全部換成「新」", "vi vim 取代 替換 全部 replace substitute 換掉");
+            C(Se, ":%s/舊/新/gc", "全部取代，但每個都先問", "vi vim 取代 替換 確認 逐一 replace confirm");
+            C(Se, ":s/舊/新/g", "只取代這一行", "vi vim 取代 替換 這一行 replace line");
+            C(Se, ":noh", "取消搜尋結果的反白", "vi vim 反白 高亮 取消 清除 highlight");
+            C(Se, ":g/文字/d", "刪除所有含有「文字」的行", "vi vim 刪除 包含 符合 行 global delete");
+
+            string Vw = "vi / vim 視窗與設定";
+            C(Vw, ":set number", "顯示行號（:set nonumber 關掉）", "vi vim 行號 顯示 line number");
+            C(Vw, ":syntax on", "開啟語法顏色", "vi vim 語法 顏色 上色 highlight syntax");
+            C(Vw, ":set ignorecase", "搜尋不分大小寫", "vi vim 搜尋 大小寫 ignorecase");
+            C(Vw, ":set tabstop=4 shiftwidth=4 expandtab", "Tab 改成 4 個空白", "vi vim tab 空白 縮排 寬度 設定");
+            C(Vw, ":sp 檔名 / :vsp 檔名", "上下 / 左右分割視窗開檔案", "vi vim 分割 視窗 split 左右 上下");
+            K(Vw, "Ctrl+W 然後 w", "切換到另一個分割視窗", "vi vim 切換 視窗 split window");
+            C(Vw, ":tabnew 檔名", "在新分頁開檔案（gt / gT 切換分頁）", "vi vim 分頁 tab 新分頁");
+            C(Vw, ":!指令", "不離開 vim，執行 shell 指令", "vi vim 執行 指令 shell 外部");
+            C(Vw, ":r 檔名", "把另一個檔案的內容插入進來", "vi vim 插入 讀入 合併 檔案 read");
 
             string S = "搜尋";
             C(S, "find . -name \"*.txt\"", "在目前資料夾（含子資料夾）找檔名", "找 搜尋 檔案 檔名 尋找 find search 位置");
