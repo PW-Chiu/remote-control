@@ -66,8 +66,9 @@ namespace RemoteControl
         public string[] Exes = new string[0];               // 相對於 Program Files 的路徑
         public string[] ConnectNames = new string[0], DisconnectNames = new string[0];
 
-        static readonly string[] CN = { "連線", "連線", "連線", "連線", "Connect" };
-        static readonly string[] DN = { "中斷連線", "中斷連線", "中斷連線", "中斷", "斷開連線", "斷開", "Disconnect" };
+        // VPN App 按鈕上的字：繁體、簡體（簡體寫成 \u 跳脫字元，避免轉繁體時被合併掉）、英文。FortiClient 繁中版是「連接」。
+        static readonly string[] CN = { "連線", "連接", "\u8fde\u7ebf", "\u8fde\u63a5", "Connect" };
+        static readonly string[] DN = { "中斷連線", "中斷連接", "\u4e2d\u65ad\u8fde\u63a5", "\u4e2d\u65ad\u8fde\u7ebf", "中斷", "斷開連接", "斷開", "\u65ad\u5f00\u8fde\u63a5", "\u65ad\u5f00", "Disconnect" };
 
         public static readonly VpnKind[] All = new VpnKind[]
         {
@@ -85,7 +86,7 @@ namespace RemoteControl
                 Match = "OpenVPN|TAP-Windows|Wintun", ConnectNames = CN, DisconnectNames = DN },
             new VpnKind { Id = "wireguard", Zh = "WireGuard", En = "WireGuard", Exes = new[] { @"WireGuard\wireguard.exe" },
                 ArgZh = "通道名稱", ArgEn = "Tunnel name", Match = "WireGuard",
-                ConnectNames = new[] { "啟用", "啟用", "Activate" }, DisconnectNames = new[] { "停用", "Deactivate" } },
+                ConnectNames = new[] { "啟用", "\u542f\u7528", "Activate" }, DisconnectNames = new[] { "停用", "Deactivate" } },
             new VpnKind { Id = "pulse", Zh = "Ivanti / Pulse Secure", En = "Ivanti / Pulse Secure",
                 Exes = new[] { @"Common Files\Pulse Secure\JamUI\Pulse.exe", @"Common Files\Ivanti Secure Access Client\JamUI\Pulse.exe" },
                 Match = "Juniper|Pulse Secure|Ivanti", ConnectNames = CN, DisconnectNames = DN },

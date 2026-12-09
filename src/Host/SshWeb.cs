@@ -537,6 +537,7 @@ namespace RemoteControl
                 {
                     Say("這台主機需要 VPN（" + vp.Name + "），正在這台電腦上自動連線…", "warn");
                     string err = Vpn.Connect(vp);
+                    RemoteControl.Log.Write("網頁版 Linux：自動連 VPN「" + vp.Name + "」" + (err == null ? "成功" : "失敗：" + err.Replace("\r\n", " ")));
                     if (err != null && !vp.Connected)
                     {
                         Send(SshWeb.Msg("needvpn", "name", vp.Name, "text", err));
@@ -633,7 +634,7 @@ namespace RemoteControl
             {
                 foreach (AuthenticationPrompt p in e.Prompts)
                 {
-                    if (p.Request.IndexOf("assword", StringComparison.OrdinalIgnoreCase) >= 0 || p.Request.IndexOf("密碼", StringComparison.Ordinal) >= 0 || p.Request.IndexOf("密碼", StringComparison.Ordinal) >= 0)
+                    if (p.Request.IndexOf("assword", StringComparison.OrdinalIgnoreCase) >= 0 || p.Request.IndexOf("密碼", StringComparison.Ordinal) >= 0 || p.Request.IndexOf("\u5bc6\u7801", StringComparison.Ordinal) >= 0)
                         p.Response = password;
                     else
                         p.Response = Ask("text", ((e.Instruction ?? "").Trim() + "\n" + p.Request).Trim(), !p.IsEchoed) ?? "";

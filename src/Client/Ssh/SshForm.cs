@@ -653,7 +653,7 @@ namespace RemoteControl
             {
                 foreach (AuthenticationPrompt p in e.Prompts)
                 {
-                    if (p.Request.IndexOf("assword", StringComparison.OrdinalIgnoreCase) >= 0 || p.Request.IndexOf("密碼", StringComparison.Ordinal) >= 0 || p.Request.IndexOf("密碼", StringComparison.Ordinal) >= 0)
+                    if (p.Request.IndexOf("assword", StringComparison.OrdinalIgnoreCase) >= 0 || p.Request.IndexOf("密碼", StringComparison.Ordinal) >= 0 || p.Request.IndexOf("\u5bc6\u7801", StringComparison.Ordinal) >= 0)
                         p.Response = password ?? "";
                     else
                         p.Response = AskUser(e.Instruction, p.Request, !p.IsEchoed) ?? "";   // 例如驗證碼（OTP）
