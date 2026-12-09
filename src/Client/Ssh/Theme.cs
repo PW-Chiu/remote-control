@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -48,7 +48,7 @@ namespace RemoteControl
         {
             List<Control> todo = new List<Control>();
             foreach (Control c in parent.Controls)
-                if ((c is TextBox && !((TextBox)c).Multiline) || c is ListBox) todo.Add(c);
+                if ((c is TextBox && !((TextBox)c).Multiline) || c is ListBox || c is FlatCombo) todo.Add(c);
             foreach (Control c in todo) RoundHost.Wrap(c);
         }
 
@@ -84,13 +84,26 @@ namespace RemoteControl
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.Clear(Parent != null ? Parent.BackColor : Theme.Window);
+            if (!Glass.PaintParent(this, g)) g.Clear(Parent != null ? Parent.BackColor : Theme.Window);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
             Color fill = Primary ? Theme.Accent : Theme.Card;
             if (!Enabled) fill = Primary ? Color.FromArgb(170, 178, 190) : Color.FromArgb(248, 247, 245);
             else if (down) fill = Primary ? Color.FromArgb(66, 78, 98) : Theme.Hover;
             else if (hover) fill = Primary ? Color.FromArgb(98, 113, 136) : Color.FromArgb(250, 249, 247);
+            bool glass = Parent is IGlassBackdrop;
+            if (glass && !Primary)
+            {
+                // 玻璃上的次要按鈕：一塊玻璃膠囊
+                Glass.DrawPane(g, r, r.Height / 2, down ? 215 : hover ? 190 : 165);
+                if (Focused && ShowFocusCues) using (GraphicsPath fp = Theme.Round(r, r.Height / 2)) using (Pen pen = new Pen(Color.FromArgb(110, 0, 0, 0))) g.DrawPath(pen, fp);
+                TextRenderer.DrawText(g, Text, Font, Rectangle.Round(r), Enabled ? Glass.Foreground : Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                return;
+            }
+            if (glass && Primary && Enabled)
+                for (int i = 3; i >= 1; i--)
+                    using (GraphicsPath sp = Theme.Round(new RectangleF(r.X, r.Y + i, r.Width, r.Height), r.Height / 2))
+                    using (SolidBrush sb = new SolidBrush(Color.FromArgb(10, 30, 40, 60))) g.FillPath(sb, sp);
             using (GraphicsPath p = Theme.Round(r, r.Height / 2))
             {
                 using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
@@ -139,7 +152,7 @@ namespace RemoteControl
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.Clear(Parent != null ? Parent.BackColor : Theme.Window);
+            if (!Glass.PaintParent(this, g)) g.Clear(Parent != null ? Parent.BackColor : Theme.Window);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float y = (Height - TH) / 2f;
             RectangleF track = new RectangleF(1, y, TW, TH);
@@ -159,6 +172,31 @@ namespace RemoteControl
         }
 
         protected override void Dispose(bool disposing) { if (disposing) anim.Dispose(); base.Dispose(disposing); }
+    }
+
+    /// <summary>沒有框線的下拉選單（框線由外面的圓角外框畫），右邊是細的 ⌄ 箭頭。</summary>
+    class FlatCombo : ComboBox
+    {
+        public FlatCombo() { DropDownStyle = ComboBoxStyle.DropDownList; FlatStyle = FlatStyle.Flat; BackColor = Color.White; }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg != 0x000F) return;   // WM_PAINT：蓋掉原本的方框和灰色按鈕
+            using (Graphics g = CreateGraphics())
+            {
+                int bw = SystemInformation.VerticalScrollBarWidth + 2;
+                using (Pen p = new Pen(BackColor, 2)) g.DrawRectangle(p, 1, 1, Width - 2, Height - 2);
+                using (SolidBrush b = new SolidBrush(BackColor)) g.FillRectangle(b, Width - bw, 0, bw, Height);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float cx = Width - bw / 2f - 2, cy = Height / 2f;
+                using (Pen ap = new Pen(Enabled ? Theme.Muted : Theme.Line, 1.6f))
+                {
+                    ap.StartCap = ap.EndCap = LineCap.Round;
+                    g.DrawLines(ap, new PointF[] { new PointF(cx - 4, cy - 2), new PointF(cx, cy + 2), new PointF(cx + 4, cy - 2) });
+                }
+            }
+        }
     }
 
     /// <summary>圓角外框：把沒有框線的文字框 / 清單框包在裡面。</summary>
@@ -187,6 +225,23 @@ namespace RemoteControl
             if (tb != null) tb.BorderStyle = BorderStyle.None;
             ListBox lb = c as ListBox;
             if (lb != null) lb.BorderStyle = BorderStyle.None;
+            ComboBox cb = c as ComboBox;
+            if (cb != null)
+            {
+                cb.FlatStyle = FlatStyle.Flat; cb.BackColor = Color.White;
+                // 自己畫項目：選取框裡不要灰底，清單裡選到的那項用淡淡的石板藍
+                cb.DrawMode = DrawMode.OwnerDrawFixed;
+                cb.DrawItem += delegate (object o, DrawItemEventArgs e)
+                {
+                    if (e.Index < 0) return;
+                    bool inEdit = (e.State & DrawItemState.ComboBoxEdit) != 0;
+                    bool sel = (e.State & DrawItemState.Selected) != 0 && !inEdit;
+                    using (SolidBrush bg = new SolidBrush(sel ? Theme.AccentSoft : Color.White)) e.Graphics.FillRectangle(bg, e.Bounds);
+                    Rectangle tr = new Rectangle(e.Bounds.X + 3, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height);
+                    TextRenderer.DrawText(e.Graphics, cb.GetItemText(cb.Items[e.Index]), cb.Font, tr, cb.Enabled ? Theme.Text : Theme.Muted,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                };
+            }
             ListView lv = c as ListView;
             if (lv != null) lv.BorderStyle = BorderStyle.None;
             c.Dock = DockStyle.None; c.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
@@ -205,6 +260,15 @@ namespace RemoteControl
         {
             if (Inner == null) return;
             int padX = Inner is TextBox ? 8 : 5, padY;
+            if (Inner is ComboBox)
+            {
+                // 下拉選單高度固定：外框比它高一點，選單本身稍微超出左右讓它的細框藏在圓角裡
+                int th = Inner.Height;
+                if (Height < th + 6) Height = th + 6;
+                padY = Math.Max(1, (Height - th) / 2);
+                Inner.SetBounds(5, padY, Math.Max(10, Width - 10), th);
+                return;
+            }
             if (Inner is TextBox)
             {
                 int th = Inner.PreferredSize.Height;
@@ -222,13 +286,14 @@ namespace RemoteControl
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.Clear(Parent != null ? Parent.BackColor : Theme.Window);
+            if (!Glass.PaintParent(this, g)) g.Clear(Parent != null ? Parent.BackColor : Theme.Window);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color fill = Inner.BackColor;
             using (GraphicsPath p = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Radius))
             {
                 using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
-                using (Pen pen = new Pen(Inner.ContainsFocus ? Theme.Accent : Theme.Line)) g.DrawPath(pen, p);
+                Color line = Parent is IGlassBackdrop ? Color.FromArgb(34, 0, 0, 0) : Theme.Line;
+                using (Pen pen = new Pen(Inner.ContainsFocus ? Theme.Accent : line)) g.DrawPath(pen, p);
             }
         }
     }
@@ -249,7 +314,7 @@ namespace RemoteControl
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.Clear(Parent != null ? Parent.BackColor : Theme.Window);
+            if (!Glass.PaintParent(this, g)) g.Clear(Parent != null ? Parent.BackColor : Theme.Window);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (GraphicsPath p = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Radius))
             {

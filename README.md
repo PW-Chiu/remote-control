@@ -235,7 +235,7 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 ## Linux (SSH): file panel + terminal
 Connect to any Linux machine you have an SSH account on — nothing is installed on the Linux side. The window works like MobaXterm: **files on the left, terminal on the right**, one tab per connection.
 
-1. In the RCClient connect window, click "**Linux (SSH)...**" at the bottom.
+1. In the RCClient connect window, slide the switch at the top from "PC" to "**Linux**" ("PC" is remote desktop).
 2. Enter host, port (usually 22), username and password. Tick "Remember password" to store it encrypted (Windows DPAPI) on this PC only. Saved sessions appear in the list on the left.
 3. The first time you connect, you are asked to confirm the host's key fingerprint. If it ever changes, you get a warning (the host may have been reinstalled, or someone may be impersonating it).
 

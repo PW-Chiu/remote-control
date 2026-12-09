@@ -138,18 +138,39 @@ namespace RemoteControl
         }
     }
 
-    class ConnectForm : Form
+    class ConnectForm : Form, IGlassBackdrop
     {
-        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); base.OnLoad(e); }
+        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); Theme.Roundify(this); base.OnLoad(e); }
+
+        const int DesignW = 440, DesignH = 500;
+        readonly SegmentedSwitch mode;
+
+        // Liquid Glass 風格的底：彩色光暈 + 一塊玻璃卡片放表單欄位
+        public void PaintBackdrop(Graphics g)
+        {
+            Rectangle cr = ClientRectangle;
+            Glass.PaintBackground(g, cr);
+            float k = cr.Width / (float)DesignW;
+            Glass.DrawPane(g, new RectangleF(20 * k, 76 * k, (DesignW - 40) * k, 334 * k), 26 * k, 150);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { PaintBackdrop(e.Graphics); }
+
+        void AddLabel(string text, int x, int y)
+        {
+            Label l = new Label(); l.Text = text; l.Location = new Point(x, y); l.AutoSize = true;
+            l.BackColor = Color.Transparent; l.ForeColor = Glass.Muted;
+            Controls.Add(l);
+        }
 
 
         readonly TextBox addr = new TextBox(), pw = new TextBox(), nameBox = new TextBox();
-        readonly ComboBox qual = new ComboBox(), hostList = new ComboBox();
-        readonly Button addBtn = new Button(), delBtn = new Button();
+        readonly ComboBox qual = new FlatCombo(), hostList = new FlatCombo();
+        readonly Button addBtn, delBtn;
         List<HostEntry> hosts;
         bool syncing;
-        readonly CheckBox privacyBox = new CheckBox(), offBox = new CheckBox();
-        readonly Button go = new Button();
+        readonly CheckBox privacyBox = new ToggleSwitch(), offBox = new ToggleSwitch();
+        readonly Button go;
         readonly Label status = new Label();
         public SecureChannel Channel;
         public string Address;
@@ -167,24 +188,37 @@ namespace RemoteControl
             // 版面以開發機的字型大小設計：字型比較大的電腦（高 DPI、Windows 11 字型較寬）自動等比放大
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Microsoft YaHei UI", 9f);
-            ClientSize = new Size(400, 330);
+            ClientSize = new Size(DesignW, DesignH);
+            DoubleBuffered = true;
+            BackColor = Color.FromArgb(232, 236, 244);
+            ForeColor = Glass.Foreground;
 
-            // 電腦清單：下拉選擇，名稱可自訂
-            Label hl = new Label(); hl.Text = L.T("電腦:", "PC:"); hl.Location = new Point(15, 18); hl.AutoSize = true; Controls.Add(hl);
+            // 最上面的滑桿：電腦（遠端桌面）/ Linux（SSH）
+            mode = new SegmentedSwitch(new string[] { L.T("電腦", "PC"), "Linux" }, new string[] { "", "" });
+            mode.Font = new Font("Microsoft YaHei UI", 10f);
+            mode.SetBounds((DesignW - 240) / 2, 20, 240, 38);
+            mode.SlideFinished += delegate { if (mode.SelectedIndex == 1) DialogResult = DialogResult.Yes; };
+            Controls.Add(mode);
+
+            // 玻璃卡片裡的欄位（卡片本身由 PaintBackdrop 畫）
+            int lx = 38, fx = 134, fw = DesignW - fx - 38;
+            AddLabel(L.T("電腦", "PC"), lx, 98);
             hostList.DropDownStyle = ComboBoxStyle.DropDownList;
-            hostList.Location = new Point(120, 15); hostList.Width = 155; hostList.DropDownWidth = 300;
+            hostList.FlatStyle = FlatStyle.Flat;
+            hostList.SetBounds(fx, 93, fw - 114, 30); hostList.DropDownWidth = 300;
             Controls.Add(hostList);
-            addBtn.Text = L.T("新增", "Add"); addBtn.Location = new Point(280, 14); addBtn.Size = new Size(52, 26);
-            delBtn.Text = L.T("刪除", "Delete"); delBtn.Location = new Point(334, 14); delBtn.Size = new Size(52, 26);
+            addBtn = Theme.MakeButton(L.T("新增", "Add"), false); addBtn.SetBounds(fx + fw - 108, 93, 52, 30);
+            delBtn = Theme.MakeButton(L.T("刪除", "Delete"), false); delBtn.SetBounds(fx + fw - 52, 93, 52, 30);
             Controls.Add(addBtn); Controls.Add(delBtn);
 
-            AddRow(L.T("名稱:", "Name:"), nameBox, 50);
-            AddRow(L.T("主機 IP[:埠]:", "Host IP[:port]:"), addr, 85);
-            AddRow(L.T("密碼:", "Password:"), pw, 120); pw.UseSystemPasswordChar = true;
-            Label ql = new Label(); ql.Text = L.T("畫質:", "Quality:"); ql.Location = new Point(15, 158); ql.AutoSize = true; Controls.Add(ql);
+            AddRow(L.T("名稱", "Name"), nameBox, 138, fx, fw);
+            AddRow(L.T("主機 IP[:埠]", "Host IP[:port]"), addr, 178, fx, fw);
+            AddRow(L.T("密碼", "Password"), pw, 218, fx, fw); pw.UseSystemPasswordChar = true;
+            AddLabel(L.T("畫質", "Quality"), lx, 262);
             qual.DropDownStyle = ComboBoxStyle.DropDownList;
+            qual.FlatStyle = FlatStyle.Flat;
             qual.Items.AddRange(new object[] { L.T("高（區網）", "High (LAN)"), L.T("中", "Medium"), L.T("低（網路慢時）", "Low (slow network)") });
-            qual.Location = new Point(120, 155); qual.Width = 150;
+            qual.SetBounds(fx, 256, 170, 30);
             Controls.Add(qual);
 
             string[] s = ClientSettings.Load();
@@ -194,34 +228,27 @@ namespace RemoteControl
             qual.SelectedIndex = Math.Max(0, Math.Min(2, qi));
 
             privacyBox.Text = L.T("隱私模式：操作時對方螢幕保持全黑", "Privacy mode: remote screen stays black while I control it");
-            privacyBox.Location = new Point(15, 190); privacyBox.AutoSize = true;
+            privacyBox.SetBounds(lx, 302, DesignW - lx * 2, 26);
             privacyBox.Checked = s.Length > 2 ? s[2] == "1" : true;
             offBox.Text = L.T("斷開後讓對方螢幕黑屏待命（不會睡眠斷線）", "Keep remote screen black after disconnect (stays online)");
-            offBox.Location = new Point(15, 215); offBox.AutoSize = true;
+            offBox.SetBounds(lx, 334, DesignW - lx * 2, 26);
             offBox.Checked = s.Length > 3 ? s[3] == "1" : true;
             Controls.Add(privacyBox); Controls.Add(offBox);
 
-            status.Location = new Point(15, 248); status.Size = new Size(370, 20); status.ForeColor = Color.Firebrick;
+            status.SetBounds(lx, 368, DesignW - lx * 2, 34); status.ForeColor = Color.Firebrick; status.BackColor = Color.Transparent;
             Controls.Add(status);
 
-            go.Text = L.T("連線", "Connect"); go.Location = new Point(290, 282); go.Size = new Size(95, 32);
+            go = Theme.MakeButton(L.T("連線", "Connect"), true);
+            go.SetBounds(DesignW - 22 - 116, 440, 116, 38);
             go.Click += delegate { Connect(); };
             Controls.Add(go);
             AcceptButton = go;
 
             // 語言切換（中文 / English）
-            LinkLabel langLink = new LinkLabel();
-            langLink.Text = L.En ? "中文" : "English";
-            langLink.Location = new Point(15, 290); langLink.AutoSize = true;
-            langLink.LinkClicked += delegate { L.Set(!L.En); DialogResult = DialogResult.Retry; };
-            Controls.Add(langLink);
-
-            // 連 Linux（SSH）：終端機 + 檔案欄
-            LinkLabel sshLink = new LinkLabel();
-            sshLink.Text = L.T("連 Linux（SSH）…", "Linux (SSH)...");
-            sshLink.Location = new Point(90, 290); sshLink.AutoSize = true;
-            sshLink.LinkClicked += delegate { DialogResult = DialogResult.Yes; };
-            Controls.Add(sshLink);
+            RoundButton langBtn = Theme.MakeButton(L.En ? "中文" : "English", false);
+            langBtn.SetBounds(22, 442, 86, 34);
+            langBtn.Click += delegate { L.Set(!L.En); DialogResult = DialogResult.Retry; };
+            Controls.Add(langBtn);
 
             hosts = ClientSettings.LoadHosts(lastAddr);
             if (hosts.Count == 0) { HostEntry e = new HostEntry(); e.Name = L.T("新電腦", "New PC"); hosts.Add(e); }
@@ -280,11 +307,11 @@ namespace RemoteControl
             syncing = false;
         }
 
-        void AddRow(string label, TextBox box, int y)
+        void AddRow(string label, TextBox box, int y, int fx, int fw)
         {
-            Label l = new Label(); l.Text = label; l.Location = new Point(15, y + 3); l.AutoSize = true;
-            box.Location = new Point(120, y); box.Width = 245;
-            Controls.Add(l); Controls.Add(box);
+            AddLabel(label, 38, y + 6);
+            box.SetBounds(fx, y, fw, 30);
+            Controls.Add(box);
         }
 
         void Connect()
