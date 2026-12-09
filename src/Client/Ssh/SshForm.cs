@@ -187,7 +187,7 @@ namespace RemoteControl
 
         readonly ListBox list = new ListBox();
         readonly TextBox name = new TextBox(), host = new TextBox(), port = new TextBox(), user = new TextBox(), pw = new TextBox();
-        readonly CheckBox remember = new CheckBox();
+        readonly CheckBox remember = new CheckBox(), needVpn = new CheckBox();
         readonly Label status = new Label();
         readonly List<SshSite> sites;
         bool syncing;
@@ -202,7 +202,7 @@ namespace RemoteControl
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Microsoft YaHei UI", 9f);
-            ClientSize = new Size(560, 330);
+            ClientSize = new Size(560, 345);
 
             Label ll = new Label(); ll.Text = L.T("已儲存的連線：", "Saved sessions:"); ll.SetBounds(12, 12, 200, 20); Controls.Add(ll);
             list.SetBounds(12, 34, 200, 230); list.IntegralHeight = false; Controls.Add(list);
@@ -218,10 +218,13 @@ namespace RemoteControl
             pw.UseSystemPasswordChar = true;
             remember.Text = L.T("記住密碼（加密存在這台電腦）", "Remember password (encrypted on this PC)");
             remember.SetBounds(bx, 202, 225, 22); remember.AutoSize = true; Controls.Add(remember);
-            status.SetBounds(x, 232, 315, 34); status.ForeColor = Color.Firebrick; Controls.Add(status);
+            needVpn.Text = L.T("需要學校 VPN（連線前自動確認 FortiClient 已連線）", "Needs school VPN (make sure FortiClient is connected first)");
+            needVpn.SetBounds(bx, 226, 225, 22); needVpn.AutoSize = true; needVpn.Visible = FortiVpn.Installed; Controls.Add(needVpn);
+            needVpn.CheckedChanged += delegate { if (!syncing && list.SelectedIndex >= 0) sites[list.SelectedIndex].NeedVpn = needVpn.Checked; };
+            status.SetBounds(x, 252, 315, 30); status.ForeColor = Color.Firebrick; Controls.Add(status);
 
-            Button go = new Button(); go.Text = L.T("連線", "Connect"); go.SetBounds(360, 285, 90, 32); Controls.Add(go);
-            Button cancel = new Button(); cancel.Text = L.T("取消", "Cancel"); cancel.SetBounds(458, 285, 90, 32); cancel.DialogResult = DialogResult.Cancel; Controls.Add(cancel);
+            Button go = new Button(); go.Text = L.T("連線", "Connect"); go.SetBounds(360, 300, 90, 32); Controls.Add(go);
+            Button cancel = new Button(); cancel.Text = L.T("取消", "Cancel"); cancel.SetBounds(458, 300, 90, 32); cancel.DialogResult = DialogResult.Cancel; Controls.Add(cancel);
             AcceptButton = go; CancelButton = cancel;
 
             sites = SshStore.Load();
@@ -262,7 +265,7 @@ namespace RemoteControl
             syncing = true;
             SshSite s = sites[i];
             name.Text = s.Name; host.Text = s.Host; port.Text = s.Port.ToString(); user.Text = s.User;
-            pw.Text = s.Password; remember.Checked = s.EncPassword.Length > 0;
+            pw.Text = s.Password; remember.Checked = s.EncPassword.Length > 0; needVpn.Checked = s.NeedVpn;
             syncing = false;
         }
 
@@ -400,6 +403,10 @@ namespace RemoteControl
         {
             try
             {
+                // 0. 這台主機需要學校 VPN：沒連就先幫忙打開 FortiClient，等連上再登入
+                //    （有些主機校外也連得到，但會拒絕校外登入；先送密碼只會被當成登入失敗）
+                if (site.NeedVpn && FortiVpn.Installed && !FortiVpn.Connected) WaitForVpn();
+
                 // 1. 連不到：多半是還沒連學校 VPN → 幫忙打開 FortiClient，等它連上
                 if (!Reachable(site.Host, site.Port, 4000))
                 {
@@ -462,11 +469,28 @@ namespace RemoteControl
                 connecting = false;
                 if (disposed) return;
                 string msg = ex.Message;
-                if (ex is SshAuthenticationException) msg = L.T("帳號或密碼錯誤（", "Wrong username or password (") + ex.Message + ")";
+                if (ex is SshAuthenticationException)
+                {
+                    msg = L.T("登入被拒絕：帳號或密碼錯誤（", "Sign-in rejected: wrong username or password (") + ex.Message + ")";
+                    if (FortiVpn.Installed && !FortiVpn.Connected)
+                        msg += "\r\n" + L.T("目前 VPN 沒有連線，學校主機可能拒絕校外登入。請先在 FortiClient 連線，或在連線設定勾選「需要學校 VPN」。", "The VPN is not connected; the school host may reject sign-ins from outside. Connect FortiClient first, or tick \"Needs school VPN\" for this session.");
+                }
                 else if (ex is SocketException) msg = L.T("無法連線：", "Cannot connect: ") + ex.Message;
                 Say("\r\n\x1b[31m" + msg + "\x1b[0m\r\n\x1b[90m" + L.T("按 Enter 重新連線", "Press Enter to reconnect") + "\x1b[0m\r\n");
                 Teardown();
             }
+        }
+
+        void WaitForVpn()
+        {
+            Say("\x1b[33m" + L.T("這個連線需要學校 VPN，但 VPN 還沒連線。已幫你打開 FortiClient，請按「連線」。連上後會自動繼續…", "This session needs the school VPN, which is not connected. FortiClient has been opened; please click Connect. This will continue automatically...") + "\x1b[0m\r\n");
+            FortiVpn.Open();
+            DateTime end = DateTime.UtcNow.AddMinutes(5);
+            while (!disposed && DateTime.UtcNow < end && !FortiVpn.Connected) Thread.Sleep(1000);
+            if (disposed) throw new Exception("");
+            if (!FortiVpn.Connected) throw new Exception(L.T("等太久了，VPN 還是沒有連線。在 FortiClient 連線後，按 Enter 重試。", "Waited too long and the VPN is still not connected. Connect FortiClient, then press Enter to retry."));
+            Thread.Sleep(1500);   // VPN 剛連上，等路由設定好
+            Say("\x1b[32m" + L.T("VPN 已連線，繼續登入…", "VPN connected, signing in...") + "\x1b[0m\r\n");
         }
 
         ConnectionInfo MakeInfo()

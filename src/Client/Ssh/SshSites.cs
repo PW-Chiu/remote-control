@@ -12,6 +12,8 @@ namespace RemoteControl
         public string Name = "", Host = "", User = "";
         public int Port = 22;
         public string EncPassword = "";   // DPAPI 加密後的 Base64，空字串 = 不記住
+        /// <summary>這台主機只接受學校/公司網路登入：連線前先確認 VPN 已連上。</summary>
+        public bool NeedVpn = FortiVpn.Installed;
 
         public string Label
         {
@@ -68,6 +70,7 @@ namespace RemoteControl
                     SshSite s = new SshSite();
                     s.Name = f[0]; s.Host = f[1]; int.TryParse(f[2], out s.Port); if (s.Port <= 0) s.Port = 22;
                     s.User = f[3]; s.EncPassword = f.Length > 4 ? f[4] : "";
+                    if (f.Length > 5) s.NeedVpn = f[5] == "1";
                     if (s.Host.Length > 0) list.Add(s);
                 }
             }
@@ -79,7 +82,7 @@ namespace RemoteControl
         {
             List<string> lines = new List<string>();
             foreach (SshSite s in list)
-                lines.Add(Clean(s.Name) + "\t" + Clean(s.Host) + "\t" + s.Port + "\t" + Clean(s.User) + "\t" + s.EncPassword);
+                lines.Add(Clean(s.Name) + "\t" + Clean(s.Host) + "\t" + s.Port + "\t" + Clean(s.User) + "\t" + s.EncPassword + "\t" + (s.NeedVpn ? "1" : "0"));
             try { File.WriteAllLines(SitesPath, lines.ToArray(), Encoding.UTF8); } catch { }
         }
         static string Clean(string s) { return (s ?? "").Replace("\t", " ").Replace("\r", "").Replace("\n", "").Trim(); }
