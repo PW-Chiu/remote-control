@@ -418,12 +418,13 @@ namespace RemoteControl
                         while (!disposed && DateTime.UtcNow < end)
                         {
                             Thread.Sleep(1500);
-                            if (FortiVpn.Connected && Reachable(site.Host, site.Port, 3000)) break;
+                            if (FortiVpn.Connected && WaitReachable(30)) break;
                         }
                         if (disposed) return;
                         if (!Reachable(site.Host, site.Port, 4000)) throw new Exception(L.T("等太久了，還是連不到主機。確認 VPN 已連線後，按 Enter 重試。", "Still cannot reach the host. Make sure the VPN is connected, then press Enter to retry."));
                         Say("\x1b[32m" + L.T("VPN 已連線，繼續登入…", "VPN connected, signing in...") + "\x1b[0m\r\n");
                     }
+                    else if (FortiVpn.Installed && WaitReachable(20)) { }   // VPN 已連線：多等一下路由
                     else if (FortiVpn.Installed)
                         throw new Exception(L.T("VPN 已連線，但還是連不到主機 ", "The VPN is connected but the host is unreachable: ") + site.Host + ":" + site.Port + L.T("。請確認位址、埠是否正確，或主機是否開機。", ". Check the address/port, or whether the host is up."));
                     else
@@ -489,8 +490,22 @@ namespace RemoteControl
             while (!disposed && DateTime.UtcNow < end && !FortiVpn.Connected) Thread.Sleep(1000);
             if (disposed) throw new Exception("");
             if (!FortiVpn.Connected) throw new Exception(L.T("等太久了，VPN 還是沒有連線。在 FortiClient 連線後，按 Enter 重試。", "Waited too long and the VPN is still not connected. Connect FortiClient, then press Enter to retry."));
-            Thread.Sleep(1500);   // VPN 剛連上，等路由設定好
+            // VPN 剛連上時路由還沒設定好，主機可能要等幾秒到十幾秒才連得到
+            WaitReachable(30);
             Say("\x1b[32m" + L.T("VPN 已連線，繼續登入…", "VPN connected, signing in...") + "\x1b[0m\r\n");
+        }
+
+        /// <summary>最多等 seconds 秒，直到主機的 SSH 埠連得到。</summary>
+        bool WaitReachable(int seconds)
+        {
+            DateTime end = DateTime.UtcNow.AddSeconds(seconds);
+            while (!disposed)
+            {
+                if (Reachable(site.Host, site.Port, 3000)) return true;
+                if (DateTime.UtcNow > end) return false;
+                Thread.Sleep(1000);
+            }
+            return false;
         }
 
         ConnectionInfo MakeInfo()
