@@ -247,6 +247,16 @@ Connect to any Linux machine you have an SSH account on — nothing is installed
 - The bottom status bar shows the VPN state. "**Disconnect VPN**" presses FortiClient's Disconnect button for you (FortiClient's free version has no command line, so RCClient drives its window).
 - Your VPN password stays in FortiClient; RCClient never reads it.
 
+
+### Linux on the iPad (web client)
+On the iPad web client, tap "**Linux (SSH)**" on the sign-in screen or in the ☰ menu (or open `http://<host Tailscale IP>:<port>/linux`). The SSH connection is made by the **host PC**; the iPad only displays it, so:
+- **Only the host PC needs the school VPN** (install FortiClient there and set up the school VPN); the iPad needs no VPN. For connections marked "Needs school VPN", if the PC's VPN is down the page asks you to deal with it: let the app press Connect in FortiClient (its password must be saved in FortiClient), or switch to remote desktop and connect yourself; sign-in continues automatically.
+- The file panel (tap "Files" in portrait): tap folders to open; ⋯ or long-press for more (open/preview, download to iPad, rename, delete, cd here in the terminal); "Upload" picks files or photos from the iPad; "Follow" tracks the terminal folder; "Grid" shows thumbnails for finding images.
+- **Image viewer**: tap an image for full screen; pinch to zoom, double-tap to zoom, swipe left/right for previous/next, swipe down to close; "Download" saves to the iPad, long-press the image to add it to Photos.
+- Below the terminal are keys the iPad keyboard lacks (Esc, Tab, Ctrl, Alt, arrows...); "Copy text" lets you select terminal text; A− / A+ change the font size.
+- When the iPad switches apps the connection drops; coming back reconnects automatically and resumes the same terminal (the host keeps the SSH session for 15 minutes).
+- Saved connections and remembered passwords live on the host PC (shared with RCClient on that PC; passwords encrypted with Windows DPAPI).
+
 ## Interface language (Chinese / English)
 - **Host**: tray icon → "語言 / Language" → choose "中文" or "English"; the menu switches immediately.
 - **Client**: click "English" or "中文" at the bottom-left of the connect window.
@@ -289,4 +299,4 @@ Remove-Item "$env:LOCALAPPDATA\RemoteControl" -Recurse -Force
 
 [MIT License](LICENSE)
 
-The Linux (SSH) feature uses [SSH.NET](https://github.com/sshnet/SSH.NET) 2023.0.0 (`Renci.SshNet.dll`, MIT license, see `SSH.NET-LICENSE.txt` in the Client folder).
+The Linux (SSH) feature uses [SSH.NET](https://github.com/sshnet/SSH.NET) 2023.0.0 (`Renci.SshNet.dll`, MIT license, see `SSH.NET-LICENSE.txt` in the Client folder). The web terminal uses [xterm.js](https://github.com/xtermjs/xterm.js) 5.5.0 (MIT license, see `xterm.js-LICENSE.txt` in the Host folder).

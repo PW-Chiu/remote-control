@@ -105,12 +105,16 @@ namespace RemoteControl
                 string[] lines = head.Split(new string[] { "\r\n" }, StringSplitOptions.None);
                 string[] req = lines[0].Split(' ');
                 string path = req.Length > 1 ? req[1] : "/";
+                string method = req[0];
                 string wsKey = null;
+                System.Collections.Generic.Dictionary<string, string> headers = new System.Collections.Generic.Dictionary<string, string>();
                 foreach (string l in lines)
                 {
                     int i = l.IndexOf(':');
-                    if (i > 0 && l.Substring(0, i).Trim().Equals("Sec-WebSocket-Key", StringComparison.OrdinalIgnoreCase))
-                        wsKey = l.Substring(i + 1).Trim();
+                    if (i <= 0) continue;
+                    string hk = l.Substring(0, i).Trim().ToLowerInvariant();
+                    headers[hk] = l.Substring(i + 1).Trim();
+                    if (hk == "sec-websocket-key") wsKey = headers[hk];
                 }
 
                 if (addr == null || !Allowed(addr))
@@ -120,7 +124,7 @@ namespace RemoteControl
                     c.Close(); return;
                 }
 
-                if (wsKey != null && path.StartsWith("/ws"))
+                if (wsKey != null && (path.StartsWith("/ws") || path == "/ssh"))
                 {
                     string accept;
                     using (SHA1 sha = SHA1.Create())
@@ -128,12 +132,28 @@ namespace RemoteControl
                     byte[] resp = Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n");
                     ns.Write(resp, 0, resp.Length);
                     WebChannel ch = new WebChannel(c, ns);
+                    if (path == "/ssh") { if (Auth(c, ch, ip)) SshWeb.RunSocket(ch, c, ip); return; }
                     HandleSocket(c, ch, ip);
+                    return;
+                }
+
+                // Linux（SSH）網頁：看檔案、縮圖、上傳（用連線代號授權）
+                if (path.StartsWith("/ssh/"))
+                {
+                    c.ReceiveTimeout = 120000; c.SendTimeout = 120000;
+                    SshWeb.HandleHttp(ns, method, path, headers);
+                    c.Close();
                     return;
                 }
 
                 if (path == "/" || path.StartsWith("/?") || path == "/index.html")
                     Reply(ns, "200 OK", "text/html; charset=utf-8", Resource("web.html"));
+                else if (path == "/linux" || path.StartsWith("/linux?"))
+                    Reply(ns, "200 OK", "text/html; charset=utf-8", Resource("linux.html"));
+                else if (path == "/xterm.js" || path == "/addon-fit.js")
+                    Reply(ns, "200 OK", "application/javascript; charset=utf-8", Resource(path.Substring(1)));
+                else if (path == "/xterm.css")
+                    Reply(ns, "200 OK", "text/css; charset=utf-8", Resource("xterm.css"));
                 else if (path == "/icon.png")
                     Reply(ns, "200 OK", "image/png", Resource("web-icon.png"));
                 else if (path == "/manifest.json")
@@ -146,6 +166,27 @@ namespace RemoteControl
                 c.Close();
             }
             catch (Exception) { try { c.Close(); } catch { } }
+        }
+
+        /// <summary>WebSocket 的第一則訊息是連線密碼（只在 Tailscale 加密通道上傳送）。</summary>
+        bool Auth(TcpClient c, WebChannel ch, string ip)
+        {
+            if (server.IsBanned(ip)) { ch.SendText("banned"); ch.Dispose(); return false; }
+            string pw = ch.ReceiveText();
+            byte[] key = Proto.DeriveKey(pw ?? "", cfg.Salt, cfg.Iterations);
+            if (pw == null || !Proto.FixedEquals(key, 0, cfg.Key, 32))
+            {
+                Log.Write("网页版密码错误: " + ip);
+                server.RecordFail(ip);
+                Thread.Sleep(1500);
+                try { ch.SendText("bad"); } catch { }
+                ch.Dispose();
+                return false;
+            }
+            server.ClearFails(ip);
+            ch.SendText("ok");
+            Log.Write("网页版 Linux（SSH）: " + ip);
+            return true;
         }
 
         void HandleSocket(TcpClient c, WebChannel ch, string ip)
@@ -215,6 +256,9 @@ namespace RemoteControl
 
         public WebChannel(TcpClient tcp, Stream ns) { this.tcp = tcp; this.ns = ns; }
 
+        /// <summary>最後一則 Receive 收到的是文字訊息（不是 binary）。</summary>
+        public bool LastText;
+
         void SendFrame(int opcode, byte[] data, int off, int len)
         {
             lock (sendLock)
@@ -275,7 +319,7 @@ namespace RemoteControl
                 if (op == 8) throw new IOException("对方关闭连线");
                 if (op == 9) { SendFrame(10, p, 0, p.Length); continue; }
                 if (op == 10) continue;
-                if (op == 1 || op == 2) msg = new MemoryStream();
+                if (op == 1 || op == 2) { msg = new MemoryStream(); LastText = op == 1; }
                 if (msg == null) throw new IOException("WebSocket 格式错误");
                 msg.Write(p, 0, p.Length);
                 if (msg.Length > Proto.MaxMessage) throw new IOException("封包长度异常");

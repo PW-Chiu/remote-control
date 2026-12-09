@@ -17,6 +17,11 @@ Get-Process RCHost -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 800
 New-Item -ItemType Directory -Force $dir | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'RCHost.exe') $exe -Force
+# 網頁版「連 Linux（SSH）」用的函式庫與授權檔
+foreach ($f in 'Renci.SshNet.dll', 'SSH.NET-LICENSE.txt', 'xterm.js-LICENSE.txt') {
+    $src = Join-Path $PSScriptRoot $f
+    if (Test-Path $src) { Copy-Item $src (Join-Path $dir $f) -Force }
+}
 
 if (Test-Path (Join-Path $dir 'host.ini')) {
     Write-Host '已有設定，保留原本的密碼與連接埠（要修改請用右下角圖示的「修改密碼」） / Existing settings kept (change them from the tray icon)'

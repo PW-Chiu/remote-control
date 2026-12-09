@@ -268,6 +268,15 @@ powercfg /requests
 - 視窗最下方會顯示 VPN 狀態。按「**中斷 VPN**」會自動幫你按 FortiClient 的「中斷連接」（FortiClient 免費版沒有命令列，所以由 RCClient 操作它的視窗）。
 - VPN 密碼只存在 FortiClient 裡，RCClient 不會讀取。
 
+### iPad 也能連 Linux（網頁版）
+在 iPad 網頁版登入畫面或 ☰ 選單點「**連 Linux（SSH）**」（或直接開 `http://被控端的 Tailscale IP:埠/linux`）。SSH 連線是由**被控端那台電腦**建立的，iPad 只負責顯示，所以：
+- **學校 VPN 只要在被控端電腦上連線**（那台要安裝 FortiClient 並設定好學校 VPN），iPad 不用裝 VPN。勾選「需要學校 VPN」的連線，若那台電腦的 VPN 沒連，網頁會請你處理：可以讓程式幫你按 FortiClient 的「連線」（FortiClient 裡要已存好密碼），或切到遠端桌面自己連；連上後自動繼續登入。
+- 左邊（直向時按「文件」打開）是檔案欄：點資料夾進入、⋯ 或長按有更多動作（打開預覽、下載到 iPad、重新命名、刪除、在終端機 cd 到這裡）；「上傳」可選 iPad 的檔案或照片上傳；「跟隨」會跟著終端機的資料夾；「圖格」用縮圖方格顯示，方便找圖片。
+- **看圖片**：點圖片全螢幕檢視，雙指縮放、點兩下放大、左右滑換上一張 / 下一張、往下滑關閉；「下載」存到 iPad，長按圖片可「加入照片」。
+- 終端機下方有 Esc、Tab、Ctrl、Alt、方向鍵等 iPad 鍵盤沒有的按鍵；「複製文字」可選取終端機裡的文字複製；A− / A＋ 調整字體大小。
+- iPad 切到別的 App 時連線會中斷，回來會自動重連並接續原本的終端機（被控端會保留 SSH 連線 15 分鐘）。
+- 連線清單和「記住的密碼」存在被控端電腦（跟那台電腦上的 RCClient 共用，密碼用 Windows DPAPI 加密）。
+
 ## 介面語言（中文 / English）
 - **被控端**：右下角圖示 →「語言 / Language」→ 選「中文」或「English」，選單立即切換。
 - **控制端**：連線視窗左下角按「English」或「中文」。
@@ -289,4 +298,4 @@ Remove-Item "$env:LOCALAPPDATA\RemoteControl" -Recurse -Force
 
 [MIT License](LICENSE)
 
-連 Linux（SSH）功能使用 [SSH.NET](https://github.com/sshnet/SSH.NET) 2023.0.0（`Renci.SshNet.dll`，MIT 授權，見 Client 資料夾裡的 `SSH.NET-LICENSE.txt`）。
+連 Linux（SSH）功能使用 [SSH.NET](https://github.com/sshnet/SSH.NET) 2023.0.0（`Renci.SshNet.dll`，MIT 授權，見 Client 資料夾裡的 `SSH.NET-LICENSE.txt`）。網頁版終端機使用 [xterm.js](https://github.com/xtermjs/xterm.js) 5.5.0（MIT 授權，見 Host 資料夾裡的 `xterm.js-LICENSE.txt`）。
