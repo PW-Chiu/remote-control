@@ -23,8 +23,8 @@ namespace RemoteControl
         {
             this.server = server;
             this.port = cfg.Port;
-            idleIcon = MakeIcon(Color.FromArgb(142, 150, 166));
-            activeIcon = MakeIcon(Color.FromArgb(40, 180, 100));
+            idleIcon = MakeIcon(Color.FromArgb(96, 106, 122));
+            activeIcon = MakeIcon(Color.FromArgb(108, 150, 112));
 
             menu.Font = new Font("Microsoft JhengHei UI", 9f);
             statusItem.Enabled = false;
@@ -151,8 +151,8 @@ namespace RemoteControl
             {
                 using (Graphics g = Graphics.FromImage(b))
                 using (SolidBrush br = new SolidBrush(color))
-                using (SolidBrush card = new SolidBrush(Color.White))
-                using (Pen ink = new Pen(Color.FromArgb(30, 41, 66), 2.6f))
+                using (SolidBrush card = new SolidBrush(Color.FromArgb(242, 240, 236)))
+                using (Pen ink = new Pen(Color.FromArgb(58, 62, 72), 2.6f))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.Clear(Color.Transparent);

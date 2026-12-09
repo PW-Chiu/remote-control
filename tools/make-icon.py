@@ -10,6 +10,16 @@ from PIL import Image, ImageDraw, ImageFilter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SS = 4  # 超取樣倍數
 
+# 配色（莫蘭迪色系：低彩度、偏灰，低調內斂）
+PALETTES = {
+    'blue':  dict(bg=((150, 166, 184), (104, 121, 142)), card=((247, 245, 241), (229, 225, 218)), ink=(64, 70, 80), arrow=((205, 170, 150), (178, 138, 118)), shade=(40, 48, 62)),
+    'sage':  dict(bg=((164, 176, 160), (116, 130, 114)), card=((248, 246, 240), (230, 227, 218)), ink=(66, 72, 66), arrow=((208, 176, 150), (180, 142, 118)), shade=(44, 52, 44)),
+    'grey':  dict(bg=((176, 170, 164), (128, 122, 117)), card=((249, 247, 243), (231, 228, 222)), ink=(70, 68, 66), arrow=((150, 168, 184), (112, 130, 150)), shade=(52, 48, 46)),
+    'slate': dict(bg=((112, 124, 140), (70, 80, 96)),    card=((242, 240, 236), (222, 219, 213)), ink=(58, 62, 72), arrow=((214, 188, 160), (186, 156, 128)), shade=(26, 30, 40)),
+}
+PAL = PALETTES['slate']
+
+
 
 def lerp(a, b, t):
     return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(len(a)))
@@ -40,18 +50,18 @@ def glyph(S):
 
     # 卡片陰影
     sh = Image.new('L', (S, S), 0)
-    ImageDraw.Draw(sh).rounded_rectangle(P(196, 292, 828, 744), radius=76 * k, fill=110)
+    ImageDraw.Draw(sh).rounded_rectangle(P(196, 292, 828, 744), radius=76 * k, fill=80)
     sh = sh.filter(ImageFilter.GaussianBlur(34 * k))
-    layer.paste(Image.new('RGBA', (S, S), (8, 24, 80, 255)), (0, 0), sh)
+    layer.paste(Image.new('RGBA', (S, S), PAL['shade'] + (255,)), (0, 0), sh)
 
     # 白色卡片（微漸層）
-    card = vgrad(S, S, (255, 255, 255, 255), (232, 239, 252, 255))
+    card = vgrad(S, S, PAL['card'][0] + (255,), PAL['card'][1] + (255,))
     m = Image.new('L', (S, S), 0)
     ImageDraw.Draw(m).rounded_rectangle(P(186, 250, 838, 722), radius=80 * k, fill=255)
     layer.paste(card, (0, 0), m)
 
     d = ImageDraw.Draw(layer)
-    ink = (30, 41, 66, 255)
+    ink = PAL['ink'] + (255,)
     # 終端機提示字元 ›_
     w = 46 * k
     d.line(P(290, 380, 366, 440, 290, 500), fill=ink, width=int(w), joint='curve')
@@ -74,9 +84,9 @@ def glyph(S):
         return out
 
     ash = Image.new('L', (S, S), 0)
-    ImageDraw.Draw(ash).polygon([(x * k, (y + 18) * k) for x, y in grow(pts, 20)], fill=120)
+    ImageDraw.Draw(ash).polygon([(x * k, (y + 18) * k) for x, y in grow(pts, 20)], fill=90)
     ash = ash.filter(ImageFilter.GaussianBlur(22 * k))
-    layer.paste(Image.new('RGBA', (S, S), (8, 24, 80, 255)), (0, 0), ash)
+    layer.paste(Image.new('RGBA', (S, S), PAL['shade'] + (255,)), (0, 0), ash)
 
     om = Image.new('L', (S, S), 0)
     ImageDraw.Draw(om).polygon([(x * k, y * k) for x, y in grow(pts, 24)], fill=255)
@@ -84,15 +94,15 @@ def glyph(S):
     layer.paste(Image.new('RGBA', (S, S), (255, 255, 255, 255)), (0, 0), om)
     am = Image.new('L', (S, S), 0)
     ImageDraw.Draw(am).polygon([(x * k, y * k) for x, y in pts], fill=255)
-    layer.paste(vgrad(S, S, (255, 170, 60, 255), (255, 112, 40, 255)), (0, 0), am)
+    layer.paste(vgrad(S, S, PAL['arrow'][0] + (255,), PAL['arrow'][1] + (255,)), (0, 0), am)
     return layer
 
 
 def background(S, inset):
-    bg = vgrad(S, S, (96, 160, 255, 255), (36, 84, 232, 255))
+    bg = vgrad(S, S, PAL['bg'][0] + (255,), PAL['bg'][1] + (255,))
     # 上方柔光
     hl = Image.new('L', (S, S), 0)
-    ImageDraw.Draw(hl).ellipse((-0.3 * S, -0.9 * S, 1.3 * S, 0.42 * S), fill=34)
+    ImageDraw.Draw(hl).ellipse((-0.3 * S, -0.9 * S, 1.3 * S, 0.42 * S), fill=22)
     hl = hl.filter(ImageFilter.GaussianBlur(S * 0.14))
     bg.paste(Image.new('RGBA', (S, S), (255, 255, 255, 255)), (0, 0), hl)
     if inset is None:

@@ -160,7 +160,7 @@ namespace RemoteControl
                     Reply(ns, "200 OK", "application/manifest+json; charset=utf-8", Encoding.UTF8.GetBytes(
                         "{\"name\":\"" + L.T("远端电脑", "Remote PC") + "\",\"short_name\":\"" + L.T("远端电脑", "Remote PC") + "\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\"," +
                         "\"background_color\":\"#000000\",\"theme_color\":\"#000000\"," +
-                        "\"icons\":[{\"src\":\"/icon.png?v=2\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}"));
+                        "\"icons\":[{\"src\":\"/icon.png?v=3\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}"));
                 else
                     Reply(ns, "404 Not Found", "text/plain", Encoding.ASCII.GetBytes("not found"));
                 c.Close();
