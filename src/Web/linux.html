@@ -16,11 +16,28 @@
   html, body { margin:0; height:100%; background:var(--bg); color:var(--text); overflow:hidden;
     font:15px/1.45 -apple-system, "PingFang SC", "PingFang TC", "Microsoft YaHei", sans-serif; overscroll-behavior:none; }
   button, input, select { font:inherit; color:inherit; }
+  /* 底色跟著畫面走：登入、選單是淺色，連線中才是黑色。換頁或 Safari 工具列露出底色時才不會閃黑、出現黑條 */
+  @view-transition { navigation:auto; }
+  /* --full = 整個螢幕的高度（devices.js 設定）。背景畫在最底層，才會連 iPad 最下面那一條也鋪滿 */
+  :root { --full:100%; }
+  html, html body { height:var(--full); }
+  html { background:
+      radial-gradient(60% 45% at 8% 4%, rgba(118,148,196,.55), transparent 70%),
+      radial-gradient(55% 45% at 92% 22%, rgba(176,156,214,.42), transparent 70%),
+      radial-gradient(60% 50% at 12% 96%, rgba(236,190,160,.50), transparent 70%),
+      radial-gradient(50% 45% at 88% 92%, rgba(140,186,186,.40), transparent 70%),
+      linear-gradient(135deg, #e2e9f3, #f3ecf0) no-repeat #efebee; }
+  html body { background:none; }
+  html.dark, html.dark body { background:var(--bg); }
   button { cursor:pointer; }
   .hidden { display:none !important; }
 
   /* 卡片（登入、選連線） */
-  .screen { position:fixed; inset:0; display:flex; align-items:flex-start; justify-content:center; padding:calc(env(safe-area-inset-top) + 24px) 16px 24px; overflow:auto; }
+  .screen { position:fixed; inset:0 0 auto; height:var(--full); display:flex; align-items:flex-start; justify-content:center; padding:calc(env(safe-area-inset-top) + 16px) 16px 16px; overflow:auto; }
+  /* 跟遠端桌面的首頁一樣：比正中間高一點；內容太高時空白會先縮掉，再高才捲動 */
+  .screen::before { content:''; flex:1 1 0; }
+  .screen::after { content:''; flex:1 1 calc(env(safe-area-inset-top) + 34px); }
+  .screen > .card { flex:0 0 auto; }
   .card { width:100%; max-width:520px; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:22px; }
   .card h1 { margin:0 0 4px; font-size:22px; }
   .sub { color:var(--muted); font-size:13px; margin-bottom:14px; word-break:break-all; }
@@ -158,13 +175,7 @@
   .sheet { background:rgba(40,40,40,.62); -webkit-backdrop-filter:blur(30px) saturate(1.8); backdrop-filter:blur(30px) saturate(1.8);
     border:.5px solid rgba(255,255,255,.14); border-radius:24px; box-shadow:0 20px 60px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.1); }
   /* ===== Liquid Glass（參考 Glisse：github.com/0kzh/glisse 的配色與尺寸）===== */
-  .lg { background:
-      radial-gradient(60% 45% at 8% 4%, rgba(118,148,196,.55), transparent 70%),
-      radial-gradient(55% 45% at 92% 22%, rgba(176,156,214,.42), transparent 70%),
-      radial-gradient(60% 50% at 12% 96%, rgba(236,190,160,.50), transparent 70%),
-      radial-gradient(50% 45% at 88% 92%, rgba(140,186,186,.40), transparent 70%),
-      linear-gradient(135deg, #e2e9f3, #f3ecf0);
-    color:rgba(0,0,0,.88); flex-direction:column; align-items:center; }
+  .lg { color:rgba(0,0,0,.88); flex-direction:column; align-items:center; }
   .lg .card { background:rgba(255,255,255,.55); -webkit-backdrop-filter:blur(28px) saturate(1.8); backdrop-filter:blur(28px) saturate(1.8);
     border:1px solid rgba(255,255,255,.7); border-radius:26px; color:rgba(0,0,0,.88);
     box-shadow:0 0 0 .5px rgba(0,0,0,.08), 0 18px 50px rgba(25,25,35,.14), inset 0 1px 0 rgba(255,255,255,.95); }
@@ -202,12 +213,22 @@
 </head>
 <body>
 
+<!-- 0. 一打開就先顯示這個，連上之前不會是一片黑 -->
+<div id="busy" class="screen lg">
+  <div class="lgseg" data-i="1"><span class="thumb"></span><button type="button" data-go="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span data-en="PC">電腦</span></button><button type="button" data-go="/linux" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><span>Linux</span></button></div>
+  <div class="card">
+    <h1 data-en="Linux">連 Linux</h1>
+    <div class="sub" style="margin:0" data-en="Connecting...">連線中…</div>
+  </div>
+</div>
+
 <!-- 1. 輸入遠端電腦的連線密碼 -->
 <div id="login" class="screen lg hidden">
   <div class="lgseg" data-i="1"><span class="thumb"></span><button type="button" data-go="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span data-en="PC">電腦</span></button><button type="button" data-go="/linux" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><span>Linux</span></button></div>
   <div class="card">
     <h1>Linux（SSH）</h1>
-    <div class="sub" data-en="Enter the remote PC password (same as remote desktop). The SSH connection is made by that PC, so only that PC needs the school VPN.">輸入遠端電腦的連線密碼（跟遠端桌面相同）。SSH 連線由那台電腦建立，所以只有那台電腦需要連學校 VPN，iPad 不用。</div>
+    <div class="sub" data-en="Choose which PC to go through. That PC makes the SSH connection, so pick the one that has the VPN (e.g. FortiClient); the iPad doesn't need it.">選擇要經過哪台電腦。SSH 連線由那台電腦建立，所以請選有裝 VPN（例如 FortiClient）的那台，iPad 不用裝。</div>
+    <div id="devList"></div>
     <label class="field"><span data-en="Remote PC password">遠端電腦密碼</span><input type="password" id="hostPw" autocomplete="current-password"></label>
     <label class="check"><input type="checkbox" id="hostRemember"> <span data-en="Remember on this iPad">在這台 iPad 記住</span></label>
     <button class="primary" id="loginGo" data-en="Continue">繼續</button>
@@ -220,6 +241,7 @@
   <div class="lgseg" data-i="1"><span class="thumb"></span><button type="button" data-go="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span data-en="PC">電腦</span></button><button type="button" data-go="/linux" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><span>Linux</span></button></div>
   <div class="card">
     <h1 data-en="Connect to Linux">連 Linux</h1>
+    <div class="vpnline"><span id="viaName"></span><button class="ghost" id="viaBtn" data-en="Change">更換</button></div>
     <div id="vpnLines"></div>
     <div class="sites" id="siteList"></div>
     <button class="ghost" id="newSiteBtn" style="width:100%" data-en="+ New connection">＋ 新連線</button>
@@ -244,7 +266,7 @@
 <!-- 3. 終端機 + 檔案欄 -->
 <div id="main" class="hidden">
   <div id="top">
-    <button class="tb" onclick="location.href='/'" title="遠端桌面">🖥</button>
+    <button class="tb" onclick="toDesktop()" title="遠端桌面">🖥</button>
     <button class="tb on" id="filesBtn" data-en="Files">文件</button>
     <div class="title" id="title"></div>
     <button class="tb" id="fontDown">A−</button><button class="tb" id="fontUp">A＋</button>
@@ -298,6 +320,7 @@
 
 <div id="toast" class="hidden"></div>
 
+<script src="/devices.js"></script>
 <script src="/xterm.js"></script>
 <script src="/addon-fit.js"></script>
 <script>
@@ -322,7 +345,7 @@ function fitViewport() {
 if (window.visualViewport) { visualViewport.addEventListener('resize', fitViewport); visualViewport.addEventListener('scroll', () => window.scrollTo(0, 0)); }
 addEventListener('resize', fitViewport);
 
-function show(id) { ['login', 'pick', 'main'].forEach(x => $(x).classList.toggle('hidden', x !== id)); if (id === 'main') fitViewport(); }
+function show(id) { ['busy', 'login', 'pick', 'main'].forEach(x => $(x).classList.toggle('hidden', x !== id)); document.documentElement.classList.toggle('dark', id === 'main'); if (id === 'main') fitViewport(); }
 let toastTimer = null;
 function toast(msg, ms) {
   const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
@@ -331,30 +354,70 @@ function toast(msg, ms) {
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 // ---------- 連線（WebSocket） ----------
-let ws = null, authed = false, wantClose = false, hostPw = store.get('pw', null);
-let sshId = store.get('sshId', null), inSession = false, pingTimer = null, retryTimer = null;
+// dev = SSH 要經過哪台電腦（VPN、連線清單、記住的 SSH 密碼都在那台上）
+let dev = Devices.selected('linuxDevice');
+let ws = null, authed = false, wantClose = false, hostPw = Devices.pw(dev.id);
+const sshKey = () => dev.id === Devices.SELF ? 'sshId' : 'sshId.' + dev.id;
+let sshId = store.get(sshKey(), null), inSession = false, pingTimer = null, retryTimer = null, connTimer = null;
+
+function renderDevices() {
+  Devices.render($('devList'), { current: dev.id, edit: true, onPick: id => pickDevice(id, true), onChange: () => pickDevice(Devices.selected('linuxDevice').id, false) });
+  $('viaName').textContent = T('經過：', 'Via: ') + dev.name;
+}
+function pickDevice(id, go) {
+  drop();
+  Devices.select('linuxDevice', id);
+  dev = Devices.find(id);
+  hostPw = Devices.pw(id); sshId = store.get(sshKey(), null);
+  sites = []; vpn = { installed: false, connected: false }; lastConnect = null; formOpen = false; editIndex = -1; curPath = ''; home = ''; lastCwd = '';
+  $('siteList').innerHTML = ''; $('vpnLines').innerHTML = ''; $('pickMsg').textContent = '';
+  $('hostPw').value = ''; $('hostRemember').checked = !!hostPw; $('loginMsg').textContent = '';
+  renderDevices();
+  if (go && hostPw) { $('loginMsg').textContent = T('連線中…', 'Connecting...'); open(); }
+}
+// 立刻放掉目前的連線，之後它送來的東西都不處理
+function drop() {
+  clearInterval(pingTimer); clearTimeout(retryTimer); clearTimeout(connTimer);
+  const s = ws; ws = null; authed = false;
+  if (!s) return;
+  s.onopen = s.onmessage = s.onclose = s.onerror = null;
+  try { s.close(); } catch (e) {}
+}
+function unreachable() {
+  show('login');
+  $('loginMsg').textContent = T('連不上「', 'Cannot reach "') + dev.name + T('」。請確認那台電腦有開機、Tailscale 已連線，而且位址正確。', '". Check that the PC is on, Tailscale is connected, and the address is right.');
+}
+// 到同一台電腦的遠端桌面（例如去 FortiClient 輸入驗證碼）
+function toDesktop() { Devices.select('device', dev.id); location.href = '/'; }
 
 function open() {
   if (!hostPw) { show('login'); return; }
-  clearTimeout(retryTimer);
-  authed = false; wantClose = false;
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ssh');
-  ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(hostPw);
-  ws.onmessage = e => {
+  drop();
+  wantClose = false;
+  let refused = false;                  // 對方有回應，只是密碼錯誤或被封鎖
+  const sock = ws = new WebSocket(Devices.wsUrl(dev.id, '/ssh'));
+  // 對方關機時瀏覽器可能要等一分鐘以上才放棄：自己先停（終端機開著時會再重試）
+  connTimer = setTimeout(() => {
+    if (ws !== sock || authed) return;
+    drop();
+    if (inSession) retryTimer = setTimeout(open, 2000); else unreachable();
+  }, 12000);
+  sock.binaryType = 'arraybuffer';
+  sock.onopen = () => sock.send(hostPw);
+  sock.onmessage = e => {
     if (typeof e.data !== 'string') { if (term) term.write(new Uint8Array(e.data)); return; }
     if (!authed) {
-      if (e.data === 'ok') { authed = true; send({ t: 'hello', id: sshId }); pingTimer = setInterval(() => send({ t: 'ping' }), 15000); return; }
-      if (e.data === 'bad') { store.set('pw', null); hostPw = null; show('login'); $('loginMsg').textContent = T('密碼錯誤', 'Wrong password'); return; }
-      if (e.data === 'banned') { show('login'); $('loginMsg').textContent = T('輸錯太多次，這個 IP 被暫時封鎖 10 分鐘', 'Too many wrong attempts; blocked for 10 minutes'); return; }
+      if (e.data === 'ok') { authed = true; clearTimeout(connTimer); send({ t: 'hello', id: sshId }); pingTimer = setInterval(() => send({ t: 'ping' }), 15000); return; }
+      if (e.data === 'bad') { refused = true; Devices.setPw(dev.id, null); hostPw = null; show('login'); $('loginMsg').textContent = T('密碼錯誤', 'Wrong password'); return; }
+      if (e.data === 'banned') { refused = true; show('login'); $('loginMsg').textContent = T('輸錯太多次，這個 IP 被暫時封鎖 10 分鐘', 'Too many wrong attempts; blocked for 10 minutes'); return; }
     }
     let m; try { m = JSON.parse(e.data); } catch (err) { return; }
     onMsg(m);
   };
-  ws.onclose = () => {
-    clearInterval(pingTimer); ws = null;
+  sock.onclose = () => {
+    clearInterval(pingTimer); clearTimeout(connTimer); ws = null;
     if (wantClose) return;
-    if (!authed && !inSession) { if (!$('login').classList.contains('hidden')) return; show('login'); $('loginMsg').textContent = T('連不上遠端電腦', 'Cannot reach the remote PC'); return; }
+    if (!authed && !inSession) { if (!refused) unreachable(); return; }
     // iPad 切到別的 App 時連線會斷：自動重連，遠端會保留 SSH 連線 15 分鐘
     if (inSession) { $('reconn').textContent = T('重新連線中…', 'Reconnecting...'); $('reconn').classList.remove('hidden'); }
     retryTimer = setTimeout(open, 2000);
@@ -366,7 +429,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !w
 
 $('loginGo').onclick = () => {
   const pw = $('hostPw').value; if (!pw) return;
-  hostPw = pw; if ($('hostRemember').checked) store.set('pw', pw);
+  hostPw = pw; Devices.setPw(dev.id, $('hostRemember').checked ? pw : null);
   $('loginMsg').textContent = T('連線中…', 'Connecting...');
   open();
 };
@@ -379,12 +442,12 @@ function onMsg(m) {
     case 'sites': sites = m.sites || []; setVpn(m.vpn); renderSites(); if (!inSession) show('pick'); break;
     case 'vpn': setVpn(m); if (m.error) { toast(m.error, 6000); $('pickMsg').textContent = m.error; } break;
     case 'attached':
-      sshId = m.id; store.set('sshId', sshId); startMain(m.label);
+      sshId = m.id; store.set(sshKey(), sshId); startMain(m.label);
       $('reconn').classList.add('hidden');
       term.reset();
       if (m.ready) { if (m.cwd && follow) ls(m.cwd); else ls(curPath || m.cwd || m.home); }
       break;
-    case 'ready': sshId = m.id; store.set('sshId', sshId); home = m.home || ''; ls(home); setTimeout(doFit, 50); break;
+    case 'ready': Devices.select('linuxDevice', dev.id); sshId = m.id; store.set(sshKey(), sshId); home = m.home || ''; ls(home); setTimeout(doFit, 50); break;
     case 'status': termLine(m.text, m.level); break;
     case 'failed': termLine(m.text, 'error'); endSsh(false); termLine(T('按 Enter 重新連線，或按「斷開」回到連線清單。', 'Press Enter to retry, or Disconnect to go back.'), 'info'); retryOnEnter = true; break;
     case 'closed': termLine(m.text || T('連線已結束', 'Session ended'), 'warn'); endSsh(false); termLine(T('按 Enter 重新連線，或按「斷開」回到連線清單。', 'Press Enter to reconnect, or Disconnect to go back.'), 'info'); retryOnEnter = true; break;
@@ -514,8 +577,8 @@ function termLine(text, level) {
   const c = level === 'error' ? '31' : level === 'warn' ? '33' : level === 'ok' ? '32' : '90';
   term.write('\r\n\x1b[' + c + 'm' + String(text).replace(/\n/g, '\r\n') + '\x1b[0m\r\n');
 }
-function endSsh() { sshId = null; store.set('sshId', null); }
-function backToPick() { inSession = false; retryOnEnter = false; send({ t: 'close' }); sshId = null; store.set('sshId', null); formOpen = false; editIndex = -1; send({ t: 'sites' }); show('pick'); }
+function endSsh() { sshId = null; store.set(sshKey(), null); }
+function backToPick() { inSession = false; retryOnEnter = false; send({ t: 'close' }); sshId = null; store.set(sshKey(), null); formOpen = false; editIndex = -1; send({ t: 'sites' }); show('pick'); }
 $('discBtn').onclick = () => { if (retryOnEnter || confirm(T('斷開這個 Linux 連線？', 'Disconnect from Linux?'))) backToPick(); };
 $('fontUp').onclick = () => setFont(fontSize + 1);
 $('fontDown').onclick = () => setFont(fontSize - 1);
@@ -588,7 +651,7 @@ function showVpnSheet(name, why) {
     '<button id="vCancel" class="danger">' + T('取消這次連線', 'Cancel this connection') + '</button></div>', false);
   setVpn(vpn);
   $('vAuto').onclick = () => { send({ t: 'vpnconnect', name: vpnSheetName }); $('vAuto').textContent = T('已送出，等待 VPN 連線…', 'Sent, waiting for VPN...'); pollVpnSheet(); };
-  $('vDesk').onclick = () => { location.href = '/'; };
+  $('vDesk').onclick = toDesktop;
   $('vCancel').onclick = () => { closeSheet(); backToPick(); };
   pollVpnSheet();
 }
@@ -613,8 +676,8 @@ $('fHidden').classList.toggle('on', showHidden);
 
 function joinPath(dir, name) { return (dir === '/' ? '' : dir.replace(/\/+$/, '')) + '/' + name; }
 function parentOf(p) { if (!p || p === '/') return '/'; const i = p.replace(/\/+$/, '').lastIndexOf('/'); return i <= 0 ? '/' : p.substring(0, i); }
-function fileUrl(p, dl) { return '/ssh/file?id=' + encodeURIComponent(sshId) + '&p=' + encodeURIComponent(p) + (dl ? '&dl=1' : ''); }
-function thumbUrl(p, m) { return '/ssh/thumb?id=' + encodeURIComponent(sshId) + '&p=' + encodeURIComponent(p) + '&m=' + m; }
+function fileUrl(p, dl) { return Devices.httpBase(dev.id) + '/ssh/file?id=' + encodeURIComponent(sshId) + '&p=' + encodeURIComponent(p) + (dl ? '&dl=1' : ''); }
+function thumbUrl(p, m) { return Devices.httpBase(dev.id) + '/ssh/thumb?id=' + encodeURIComponent(sshId) + '&p=' + encodeURIComponent(p) + '&m=' + m; }
 function ls(p) { if (!p) p = home || ''; lsReq++; send({ t: 'ls', p: p, req: lsReq }); $('fstatus').textContent = T('讀取中…', 'Loading...'); }
 function fmtSize(n) { if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'; if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB'; return (n / 1073741824).toFixed(2) + ' GB'; }
 function fmtTime(s) { const d = new Date(s * 1000); const p = x => String(x).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
@@ -711,7 +774,7 @@ $('upFile').onchange = async () => {
 function upload(file, path, label) {
   return new Promise((res, rej) => {
     const x = new XMLHttpRequest();
-    x.open('POST', '/ssh/up?id=' + encodeURIComponent(sshId) + '&p=' + encodeURIComponent(path));
+    x.open('POST', Devices.httpBase(dev.id) + '/ssh/up?id=' + encodeURIComponent(sshId) + '&p=' + encodeURIComponent(path));
     x.upload.onprogress = e => { if (e.lengthComputable) $('fstatus').textContent = T('上傳 ', 'Uploading ') + label + ' ' + file.name + ' ' + Math.round(e.loaded * 100 / e.total) + '%'; };
     x.onload = () => x.status === 200 ? res() : rej(x.responseText || x.status);
     x.onerror = () => rej(T('網路錯誤', 'network error'));
@@ -875,6 +938,8 @@ async function preview(it, full) {
 })();
 
 // ---------- 開始 ----------
+$('viaBtn').onclick = () => { pickDevice(dev.id, false); show('login'); };
+renderDevices();
 if (hostPw) { $('hostRemember').checked = true; open(); } else show('login');
 
 // 「電腦 | Linux」滑桿：滑塊滑過去後換頁

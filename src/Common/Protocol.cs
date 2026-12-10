@@ -38,6 +38,8 @@ namespace RemoteControl
         public const byte CaretWatch = 31;     // bool：網頁版鍵盤打開時要求回報游標（插入點）位置
         public const byte KeyText = 30;        // string：直接輸入文字（Unicode，網頁版打字用，不經過輸入法）
 
+        public const byte NetNote = 32;        // string：控制端量到的網路狀況，寫進被控端的 network.log
+
         static readonly RandomNumberGenerator rng = RandomNumberGenerator.Create();
 
         public static byte[] RandomBytes(int n)

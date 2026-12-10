@@ -18,9 +18,26 @@
     font:15px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; overflow:hidden;
     -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; overscroll-behavior:none; }
   button, select, input { font:inherit; color:inherit; }
+  /* 底色跟著畫面走：登入、選單是淺色，連線中才是黑色。換頁或 Safari 工具列露出底色時才不會閃黑、出現黑條 */
+  @view-transition { navigation:auto; }
+  /* --full = 整個螢幕的高度（devices.js 設定）。背景畫在最底層，才會連 iPad 最下面那一條也鋪滿 */
+  :root { --full:100%; }
+  html, html body { height:var(--full); }
+  html { background:
+      radial-gradient(60% 45% at 8% 4%, rgba(118,148,196,.55), transparent 70%),
+      radial-gradient(55% 45% at 92% 22%, rgba(176,156,214,.42), transparent 70%),
+      radial-gradient(60% 50% at 12% 96%, rgba(236,190,160,.50), transparent 70%),
+      radial-gradient(50% 45% at 88% 92%, rgba(140,186,186,.40), transparent 70%),
+      linear-gradient(135deg, #e2e9f3, #f3ecf0) no-repeat #efebee; }
+  html body { background:none; }
+  html.dark, html.dark body { background:#000; }
 
   /* 登入畫面 */
-  #login { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:16px; }
+  #login { position:fixed; inset:0 0 auto; height:var(--full); display:flex; align-items:center; padding:calc(env(safe-area-inset-top) + 16px) 16px 16px; overflow-y:auto; }
+  /* 比正中間高一點（下面多留狀態列的高度再加一些）；內容太高時空白會先縮掉，再高才捲動 */
+  #login::before { content:''; flex:1 1 0; }
+  #login::after { content:''; flex:1 1 calc(env(safe-area-inset-top) + 34px); }
+  #login .card { flex:0 0 auto; }
   .card { width:100%; max-width:380px; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:24px; }
   .card h1 { margin:0 0 4px; font-size:22px; }
   .card .sub { color:var(--muted); font-size:13px; margin-bottom:18px; word-break:break-all; }
@@ -30,23 +47,28 @@
   .check input { width:20px; height:20px; accent-color:var(--accent); }
   .primary { width:100%; margin-top:18px; padding:12px; border:0; border-radius:10px; background:var(--accent); font-weight:600; font-size:17px; }
   .primary:disabled { opacity:.6; }
-  #loginMsg { min-height:22px; margin-top:12px; color:#ffb4b4; font-size:14px; }
+  .foot { display:flex; align-items:flex-start; gap:12px; margin-top:12px; }   /* 訊息和語言按鈕同一行，卡片不會太長 */
+  #loginMsg { flex:1; min-width:0; min-height:22px; color:#ffb4b4; font-size:14px; }
   .hint { color:var(--muted); font-size:12px; margin-top:14px; }
+  /* iPad 橫放時高度有限：間距收緊一點 */
+  @media (max-height:900px) { .card { padding:20px 24px 16px; } .card .sub { margin-bottom:12px; } .check { margin-top:9px; } .primary { margin-top:14px; } }
 
   /* 遠端畫面 */
-  #stage { position:fixed; inset:0; display:none; touch-action:none; overflow:hidden; background:#000; }
+  #stage { position:fixed; inset:0 0 auto; height:var(--full); padding-top:env(safe-area-inset-top); display:none; touch-action:none; overflow:hidden; background:#000; }
   #screen { position:absolute; left:0; top:0; transform-origin:0 0; }
   #rcur { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none; display:none; }
   #stage { cursor:none; }
   #wait { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); }
 
   /* 浮動按鈕與選單 */
-  #fab { position:fixed; top:calc(env(safe-area-inset-top) + 10px); right:calc(env(safe-area-inset-right) + 10px);
-    width:44px; height:44px; border-radius:22px; border:1px solid rgba(255,255,255,.25); background:rgba(20,22,26,.55);
-    display:none; align-items:center; justify-content:center; font-size:20px; z-index:10; touch-action:none; }
-  #kbBtn { position:fixed; top:calc(env(safe-area-inset-top) + 10px); right:calc(env(safe-area-inset-right) + 62px);
-    width:44px; height:44px; border-radius:22px; border:1px solid rgba(255,255,255,.25); background:rgba(20,22,26,.55);
-    display:none; align-items:center; justify-content:center; font-size:20px; z-index:10; touch-action:none; }
+  /* 放在畫面下方的黑邊裡（靠左），不擋到遠端畫面；做成扁的才放得進去。--lift = 離底部多高，鍵盤打開時會跟著往上 */
+  :root { --lift:max(2px, calc(env(safe-area-inset-bottom) - 20px)); }
+  #fab { position:fixed; bottom:calc(100% - var(--full) + var(--lift)); left:calc(env(safe-area-inset-left) + 16px);
+    width:72px; height:28px; padding:0; border-radius:14px; border:1px solid rgba(255,255,255,.25); background:rgba(20,22,26,.55);
+    display:none; align-items:center; justify-content:center; font-size:17px; line-height:1; z-index:10; touch-action:none; }
+  #kbBtn { position:fixed; bottom:calc(100% - var(--full) + var(--lift)); left:calc(env(safe-area-inset-left) + 96px);
+    width:72px; height:28px; padding:0; border-radius:14px; border:1px solid rgba(255,255,255,.25); background:rgba(20,22,26,.55);
+    display:none; align-items:center; justify-content:center; font-size:17px; line-height:1; z-index:10; touch-action:none; }
   #kbBtn.on { background:var(--accent); border-color:var(--accent); }
   /* 隱藏的輸入框：叫出 iPad 鍵盤、接收輸入法文字 */
   #kb { position:fixed; left:0; top:0; width:2px; height:2px; opacity:0; border:0; padding:0; font-size:16px;
@@ -59,9 +81,10 @@
     background:#2a3039; font-size:15px; }
   #keys button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
   #keys button:active { background:#3a4250; }
-  #menu { position:fixed; top:calc(env(safe-area-inset-top) + 62px); right:calc(env(safe-area-inset-right) + 10px);
+  #menu { position:fixed; bottom:calc(100% - var(--full) + var(--lift) + 36px); left:calc(env(safe-area-inset-left) + 10px);
     width:290px; max-width:calc(100vw - 20px); background:rgba(27,31,37,.96); border:1px solid var(--line);
-    border-radius:14px; padding:14px; display:none; z-index:11; touch-action:auto; }
+    border-radius:14px; padding:14px; display:none; z-index:11; touch-action:auto;
+    max-height:calc(var(--full) - env(safe-area-inset-top) - var(--lift) - 46px); overflow-y:auto; }
   #menu .row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
   .seg { display:flex; background:#0f1217; border-radius:9px; padding:2px; }
   .seg button { border:0; background:transparent; padding:6px 12px; border-radius:7px; color:var(--muted); }
@@ -71,7 +94,7 @@
   .btns button { padding:9px; border-radius:9px; border:1px solid var(--line); background:#232831; }
   .btns .danger { background:var(--danger); border-color:var(--danger); color:#fff; }
   #help { color:var(--muted); font-size:12px; margin-top:12px; line-height:1.6; }
-  #guide { position:fixed; inset:0; display:none; align-items:center; justify-content:center; padding:16px;
+  #guide { position:fixed; inset:0 0 auto; height:var(--full); display:none; align-items:center; justify-content:center; padding:16px;
     background:rgba(0,0,0,.6); z-index:30; touch-action:auto; }
   #guide ol { margin:0 0 12px; padding-left:22px; line-height:1.8; }
   #toast { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 24px); transform:translateX(-50%);
@@ -95,13 +118,7 @@
   #keys button.on { background:#6b7c96; }
   #langBtn { color:#546278 !important; }
   /* ===== Liquid Glass（參考 Glisse：github.com/0kzh/glisse 的配色與尺寸）===== */
-  .lg { background:
-      radial-gradient(60% 45% at 8% 4%, rgba(118,148,196,.55), transparent 70%),
-      radial-gradient(55% 45% at 92% 22%, rgba(176,156,214,.42), transparent 70%),
-      radial-gradient(60% 50% at 12% 96%, rgba(236,190,160,.50), transparent 70%),
-      radial-gradient(50% 45% at 88% 92%, rgba(140,186,186,.40), transparent 70%),
-      linear-gradient(135deg, #e2e9f3, #f3ecf0);
-    color:rgba(0,0,0,.88); flex-direction:column; align-items:center; }
+  .lg { color:rgba(0,0,0,.88); flex-direction:column; align-items:center; }
   .lg .card { background:rgba(255,255,255,.55); -webkit-backdrop-filter:blur(28px) saturate(1.8); backdrop-filter:blur(28px) saturate(1.8);
     border:1px solid rgba(255,255,255,.7); border-radius:26px; color:rgba(0,0,0,.88);
     box-shadow:0 0 0 .5px rgba(0,0,0,.08), 0 18px 50px rgba(25,25,35,.14), inset 0 1px 0 rgba(255,255,255,.95); }
@@ -143,14 +160,15 @@
   <div class="lgseg" data-i="0"><span class="thumb"></span><button type="button" data-go="/" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span data-en="PC">電腦</span></button><button type="button" data-go="/linux"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><span>Linux</span></button></div>
   <div class="card">
     <h1 data-en="Remote PC">遠端電腦</h1>
-    <div class="sub" id="hostLabel"></div>
+    <div class="sub" data-en="Choose the PC to connect to">選擇要連線的電腦</div>
+    <div id="devList"></div>
     <input type="password" id="pw" placeholder="連線密碼" data-en-ph="Password" autocomplete="current-password">
     <label class="check"><input type="checkbox" id="remember"> <span data-en="Remember password (on this iPad only)">記住密碼（只存在這台 iPad）</span></label>
     <label class="check"><input type="checkbox" id="privacy"> <span data-en="Privacy mode (remote screen black)">隱私模式（遠端螢幕全黑）</span></label>
     <label class="check"><input type="checkbox" id="offOnExit"> <span data-en="Black screen standby after disconnect">斷開後黑屏待命</span></label>
     <button class="primary" id="go" data-en="Connect">連線</button>
-    <div id="loginMsg"></div>
-    <button id="langBtn" style="margin-top:12px;background:none;border:none;color:var(--accent);font-size:15px">English</button>
+    <div class="foot"><div id="loginMsg"></div>
+    <button id="langBtn" style="flex:0 0 auto;padding:0 2px;background:none;border:none;color:var(--accent);font-size:15px">English</button></div>
     <div class="hint" data-en="Tip: in Safari tap Share → Add to Home Screen, then open it from the Home Screen for full screen, like an app.">提示：在 Safari 按「分享 → 加入主畫面」，之後從主畫面開啟就是全螢幕，像 App 一樣。</div>
   </div>
 </div>
@@ -180,6 +198,8 @@
   <div class="btns">
     <button id="fit" data-en="Reset zoom">還原縮放</button>
     <button id="fs" data-en="Full screen">全螢幕</button>
+    <button id="swBtn" style="grid-column:span 2" aria-expanded="false" data-en="Switch PC">切換電腦</button>
+    <div id="swList" style="grid-column:span 2;display:none"></div>
     <button onclick="location.href='/linux'" style="grid-column:span 2" data-en="Linux (SSH)">連 Linux（SSH）</button>
     <button id="disc" class="danger" style="grid-column:span 2" data-en="Disconnect">斷開</button>
   </div>
@@ -202,6 +222,7 @@
   </div>
 </div>
 
+<script src="/devices.js"></script>
 <script>
 'use strict';
 var $ = function (id) { return document.getElementById(id); };
@@ -229,6 +250,7 @@ function applyLang() {
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh';
   $('fab').setAttribute('aria-label', T('選單', 'Menu')); $('kbBtn').setAttribute('aria-label', T('鍵盤', 'Keyboard'));
   if (window.HELP_EN && prefs) setMode(prefs.mode);
+  renderDevices();
 }
 function toggleLang() { lang = lang === 'en' ? 'zh' : 'en'; store.set('lang', lang); applyLang(); }
 var prefs = {
@@ -242,50 +264,113 @@ var cur = { x: 0, y: 0 };          // 遠端游標位置（觸控板模式自己
 var canvas = $('screen'), stage = $('stage');
 
 // ---------- 登入 ----------
-$('hostLabel').textContent = location.host;
+var dev = Devices.selected('device');   // 目前選的電腦
 applyLang();
 $('langBtn').addEventListener('click', toggleLang);
 $('langBtn2').addEventListener('click', toggleLang);
 $('privacy').checked = prefs.privacy;
 $('offOnExit').checked = prefs.offOnExit;
-var savedPw = store.get('pw', null);
-if (savedPw) { $('pw').value = savedPw; $('remember').checked = true; }
+fillPw();
 $('pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') connect(); });
 $('go').addEventListener('click', connect);
+
+function renderDevices() {
+  if (!dev) return;
+  Devices.render($('devList'), { current: dev.id, edit: true, onPick: pickDevice, onChange: function () { pickDevice(Devices.selected('device').id); } });
+  Devices.render($('swList'), { current: dev.id, dark: true, onPick: switchDevice });
+}
+function fillPw() {
+  var p = Devices.pw(dev.id);
+  $('pw').value = p || ''; $('remember').checked = !!p;
+}
+function pickDevice(id) {
+  if (ws) drop();                         // 正在連另一台：取消
+  var changed = dev.id !== id || dev.addr !== Devices.find(id).addr;
+  Devices.select('device', id);
+  dev = Devices.find(id);
+  if (changed) fillPw();
+  $('go').disabled = false; $('loginMsg').textContent = '';
+  renderDevices();
+}
+// 連線中直接換到另一台：有記住密碼就馬上連，沒有就回到登入畫面輸入
+function switchDevice(id) {
+  if (id === dev.id) { $('menu').style.display = 'none'; return; }
+  drop();
+  endSession('');
+  pickDevice(id);
+  if ($('pw').value) connect(); else $('loginMsg').textContent = T('請輸入「', 'Enter the password for "') + dev.name + T('」的密碼', '"');
+}
+// 立刻放掉目前的連線，之後它送來的東西都不處理
+function drop() {
+  var s = ws; ws = null;
+  clearTimeout(connTimer);
+  if (!s) return;
+  s.onopen = s.onmessage = s.onclose = s.onerror = null;
+  try { s.close(); } catch (e) {}
+}
+var connTimer = null, CONNECT_MS = 12000;
 
 function connect() {
   var pw = $('pw').value;
   if (!pw) { $('loginMsg').textContent = T('請輸入密碼', 'Please enter the password'); return; }
   prefs.privacy = $('privacy').checked; prefs.offOnExit = $('offOnExit').checked;
   store.set('privacy', prefs.privacy); store.set('offOnExit', prefs.offOnExit);
-  if ($('remember').checked) store.set('pw', pw); else store.set('pw', null);
+  Devices.setPw(dev.id, $('remember').checked ? pw : null);
+  if (ws) drop();
   $('go').disabled = true; $('loginMsg').textContent = T('連線中…', 'Connecting...');
   var authed = false;
   wantClose = false;
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
-  ws.binaryType = 'arraybuffer';
-  ws.onopen = function () { ws.send(pw); };
-  ws.onmessage = function (e) {
+  var name = dev.name, unreachable = function () {
+    return T('連不上「', 'Cannot reach "') + name + T('」。請確認那台電腦有開機、Tailscale 已連線，而且位址正確。', '". Check that the PC is on, Tailscale is connected, and the address is right.');
+  };
+  var sock;
+  try { sock = ws = new WebSocket(Devices.wsUrl(dev.id, '/ws')); } catch (err) { ws = null; fail(unreachable()); return; }
+  // 對方關機時瀏覽器可能要等一分鐘以上才放棄：自己先停
+  connTimer = setTimeout(function () { if (ws === sock && !authed) { drop(); fail(unreachable()); } }, CONNECT_MS);
+  sock.binaryType = 'arraybuffer';
+  sock.onopen = function () { sock.send(pw); };
+  sock.onmessage = function (e) {
     if (typeof e.data === 'string') {
-      if (e.data === 'ok') { authed = true; startSession(); }
+      if (e.data === 'ok') { authed = true; clearTimeout(connTimer); startSession(); }
       else if (e.data === 'bad') fail(T('密碼錯誤', 'Wrong password'));
       else if (e.data === 'banned') fail(T('輸錯太多次，這個 IP 被暫時封鎖 10 分鐘', 'Too many wrong attempts. This IP is blocked for 10 minutes'));
       return;
     }
     var buf = e.data;
-    chain = chain.then(function () { return handle(buf); }).catch(function (err) { console.error(err); });
+    chain = chain.then(function () { if (ws === sock) return handle(buf); }).catch(function (err) { console.error(err); });
   };
-  ws.onclose = function () {
-    var was = authed; ws = null;
+  sock.onclose = function () {
+    var was = authed; ws = null; clearTimeout(connTimer);
     if (was) endSession(wantClose ? '' : T('連線已中斷', 'Connection lost'));
-    else if ($('go').disabled) fail(T('連不上主機', 'Cannot reach the host'));
+    else if ($('go').disabled) fail(unreachable());
   };
 }
 
 function fail(msg) { $('go').disabled = false; $('loginMsg').textContent = msg; }
 
+// Safari 收起鍵盤後有時會讓整頁停在偏移的位置，下面露出一條底色：捲回原位，再重新計算畫面大小
+function settle() {
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  [0, 350, 1000].forEach(function (ms) { setTimeout(function () { if (keys.style.display !== 'flex') { window.scrollTo(0, 0); layout(); } }, ms); });
+  setTimeout(reportView, 3000);
+}
+// 把畫面的尺寸寫進被控端的 network.log，顯示不正常時可以查（只有數字，沒有畫面內容）
+function reportView() {
+  if (!ws || ws.readyState !== 1 || !W) return;
+  var vv = window.visualViewport, s = stage.getBoundingClientRect(), c = canvas.getBoundingClientRect(), n = Math.round;
+  var t = '網頁畫面 | 視窗 ' + innerWidth + 'x' + innerHeight + ' | 可見 ' + (vv ? n(vv.width) + 'x' + n(vv.height) + ' 位移 ' + n(vv.offsetTop) : '-') + ' 整個螢幕 ' + view.full + ' | 狀態列 ' + (view.bar || 0) + ' | 捲動 ' + n(scrollY) +
+    ' | 底層 ' + n(s.top) + '~' + n(s.bottom) + ' | 遠端 ' + W + 'x' + H + ' 顯示在 ' + n(c.left) + ',' + n(c.top) + '~' + n(c.right) + ',' + n(c.bottom) +
+    ' | 像素比 ' + devicePixelRatio + (navigator.standalone ? ' | 主畫面圖示' : ' | 瀏覽器');
+  var b = new TextEncoder().encode(t), m = [32], len = b.length;
+  while (len > 127) { m.push(len & 127 | 128); len >>= 7; }
+  m.push(len);
+  var a = new Uint8Array(m.length + b.length); a.set(m); a.set(b, m.length);
+  ws.send(a.buffer);
+}
+
 function startSession() {
   $('login').style.display = 'none';
+  document.documentElement.classList.add('dark');
   stage.style.display = 'block'; $('fab').style.display = 'flex'; $('kbBtn').style.display = 'flex';
   $('wait').style.display = 'flex';
   $('privacy2').checked = prefs.privacy;
@@ -293,12 +378,14 @@ function startSession() {
   setMode(prefs.mode);
   W = H = 0; view.zoomed = false; hostCur.known = false; rcur.width = 0;
   sendSettings();
+  settle();
 }
 
 function endSession(msg) {
-  stage.style.display = 'none'; $('fab').style.display = 'none'; $('menu').style.display = 'none';
+  stage.style.display = 'none'; $('fab').style.display = 'none'; $('menu').style.display = 'none'; showSwitch(false);
   $('kbBtn').style.display = 'none'; kb.blur();
   $('login').style.display = 'flex';
+  document.documentElement.classList.remove('dark');
   $('go').disabled = false; $('loginMsg').textContent = msg;
   chain = Promise.resolve();
 }
@@ -347,6 +434,7 @@ function decode(bytes, mime) {
 }
 
 function handle(buf) {
+  var from = ws;                        // 圖片解碼要時間，解完時可能已經換到別台
   var type = new Uint8Array(buf)[0], r = reader(buf);
   if (type === 1) {                     // ScreenInfo
     var oldW = W, oldH = H, keep = null;
@@ -380,17 +468,19 @@ function handle(buf) {
       rects.push({ x: x, y: y, img: decode(r.bytes(r.i32())) });
     }
     return Promise.all(rects.map(function (q) { return q.img; })).then(function (imgs) {
+      if (ws !== from) return;
       for (var i = 0; i < imgs.length; i++) {
         ctx.drawImage(imgs[i], rects[i].x, rects[i].y);
         if (imgs[i].close) imgs[i].close();
       }
       $('wait').style.display = 'none';
       send(P.Ack);
-    }, function () { send(P.Ack); });
+    }, function () { if (ws === from) send(P.Ack); });
   }
   if (type === 7) {                     // CursorShape：游標圖（PNG）
     var hx = r.i32(), hy = r.i32(), cw7 = r.i32(), ch7 = r.i32(), png = r.bytes(r.i32());
     return decode(png.slice ? png.slice() : png, 'image/png').then(function (img) {
+      if (ws !== from) return;
       rcur.width = cw7; rcur.height = ch7;
       var c = rcur.getContext('2d'); c.clearRect(0, 0, cw7, ch7); c.drawImage(img, 0, 0);
       if (img.close) img.close();
@@ -416,9 +506,13 @@ function handle(buf) {
 }
 
 // ---------- 畫面縮放與位置 ----------
+// 從主畫面圖示打開時，網頁會延伸到 iPad 狀態列底下，那裡的內容會被系統弄模糊：遠端畫面要避開
+function statusBar() { return parseFloat(getComputedStyle(stage).getPropertyValue('padding-top')) || 0; }
 function layout() {
   if (!W) return;
-  var vw = innerWidth, vh = innerHeight;
+  view.bar = statusBar();
+  view.full = Devices.full();
+  var vw = innerWidth, vh = view.full - view.bar;
   view.fit = Math.min(vw / W, vh / H);
   if (!view.zoomed) view.scale = view.fit;
   clampView(); apply();
@@ -427,15 +521,16 @@ function layout() {
 function region() {
   var vv = window.visualViewport;
   if (typeof keys !== 'undefined' && keys.style.display === 'flex' && vv) {
-    var t = vv.offsetTop, b = vv.offsetTop + vv.height - keys.offsetHeight;
+    var t = Math.max(vv.offsetTop, view.bar || 0), b = vv.offsetTop + vv.height - keys.offsetHeight;
     if (b - t > 80) return { t: t, b: b };
   }
-  return { t: 0, b: innerHeight };
+  return { t: view.bar || 0, b: view.full || innerHeight };
 }
 function clampView() {
   var vw = innerWidth, rg = region(), vh = rg.b - rg.t, cw = W * view.scale, ch = H * view.scale;
   view.ox = cw <= vw ? (vw - cw) / 2 : Math.min(0, Math.max(vw - cw, view.ox));
-  view.oy = ch <= vh ? rg.t + (vh - ch) / 2 : Math.min(rg.t, Math.max(rg.b - ch, view.oy));
+  // 上下置中，但下面盡量留 32 的黑邊給按鈕
+  view.oy = ch <= vh ? Math.max(rg.t, Math.min(rg.b - 32 - ch, rg.t + (vh - ch) / 2)) : Math.min(rg.t, Math.max(rg.b - ch, view.oy));
 }
 // 把遠端正在輸入的位置（插入點；不知道時用游標位置）移到鍵盤上方
 var caret = null;
@@ -476,7 +571,7 @@ function toRemote(x, y) {
 }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 function keepCursorVisible() {
-  if (!view.zoomed && region().b === innerHeight) return;
+  if (!view.zoomed && region().b === view.full) return;
   var m = 60, rg = region(), sx = view.ox + cur.x * view.scale, sy = view.oy + cur.y * view.scale;
   if (sx < m) view.ox += m - sx; else if (sx > innerWidth - m) view.ox -= sx - (innerWidth - m);
   if (sy < rg.t + m) view.oy += rg.t + m - sy; else if (sy > rg.b - m) view.oy -= sy - (rg.b - m);
@@ -683,6 +778,8 @@ $('quality').addEventListener('change', function () {
 $('privacy2').addEventListener('change', function () {
   prefs.privacy = $('privacy2').checked; store.set('privacy', prefs.privacy); $('privacy').checked = prefs.privacy; sendSettings();
 });
+function showSwitch(on) { $('swList').style.display = on ? 'block' : 'none'; $('swBtn').setAttribute('aria-expanded', on ? 'true' : 'false'); }
+$('swBtn').addEventListener('click', function () { showSwitch($('swList').style.display === 'none'); });
 $('fit').addEventListener('click', function () { view.zoomed = false; layout(); $('menu').style.display = 'none'; });
 var root = document.documentElement;
 var fsReq = root.requestFullscreen || root.webkitRequestFullscreen;
@@ -807,17 +904,19 @@ function showKeys(on) {
   $('kbBtn').className = on ? 'on' : '';
   send(31, function (w) { w.bool(on); });          // CaretWatch：請遠端回報輸入位置
   if (on) { caret = null; placeKeys(); }
-  else { clearSticky(); clampView(); apply(); }
+  else { document.documentElement.style.removeProperty('--lift'); clearSticky(); clampView(); apply(); }
 }
 function placeKeys() {
-  if (keys.style.display === 'none') return;
+  if (keys.style.display !== 'flex') return;
   var vv = window.visualViewport;
   var bottom = vv ? vv.offsetTop + vv.height : innerHeight;
   keys.style.top = (bottom - keys.offsetHeight) + 'px';
+  document.documentElement.style.setProperty('--lift', (Devices.full() - bottom + keys.offsetHeight + 6) + 'px');
   revealFocus(false);
 }
 if (window.visualViewport) {
   visualViewport.addEventListener('resize', placeKeys);
+  visualViewport.addEventListener('resize', function () { if (keys.style.display !== 'flex') layout(); });
   visualViewport.addEventListener('scroll', placeKeys);
 }
 kb.addEventListener('focus', function () { resetKb(); showKeys(true); setTimeout(placeKeys, 300); });

@@ -68,6 +68,7 @@ namespace RemoteControl
             menu.Items.Add(L.T("修改密碼 / 連接埠…", "Change password / port..."), null, delegate { ChangeSettings(); });
             menu.Items.Add(L.T("喚醒通知（Telegram）…", "Wake notification (Telegram)..."), null, delegate { using (TelegramForm f = new TelegramForm()) f.ShowDialog(); });
             menu.Items.Add(L.T("查看連線紀錄", "View connection log"), null, delegate { OpenLog(); });
+            menu.Items.Add(L.T("查看網路紀錄", "View network log"), null, delegate { NetLog.Open(); });
             ToolStripMenuItem lang = new ToolStripMenuItem("語言 / Language");
             ToolStripMenuItem zh = new ToolStripMenuItem("中文"), en = new ToolStripMenuItem("English");
             zh.Checked = !L.En; en.Checked = L.En;

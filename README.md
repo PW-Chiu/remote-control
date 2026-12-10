@@ -201,11 +201,15 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 - Install **Tailscale** (App Store) on the iPad and sign in with the same account.
 - Open `http://<remote PC Tailscale IP>:5961` in Safari (port = main port + 1) and enter the password.
 - **Use Share → Add to Home Screen**: opened from the Home Screen it is full screen and swiping down does not exit.
-- ☰ menu (top right): touch mode (trackpad / direct), quality, privacy mode, reset zoom, disconnect, language.
+- **One icon for several PCs**: tap "+ Add a PC" on the sign-in screen and enter the other PC's name and Tailscale IP. While connected, use ☰ → "Switch PC".
+  - The PC that serves the page is the "entry PC": it must be on for the icon to open. The screen comes straight from the PC you chose, not through the entry PC. Use the PC that is on most often, and add a second icon from another PC as a backup.
+  - The list and remembered passwords belong to that Home Screen icon, separate from Safari: add the icon first, then add PCs from inside it.
+  - Always open it with the `http://` Tailscale address. Do not publish this page with a service such as Cloudflare Tunnel: its traffic looks like a local connection and bypasses the Tailscale-only rule.
+- ☰ menu (bottom left, in the black border): touch mode (trackpad / direct), quality, privacy mode, reset zoom, disconnect, language.
 - **Trackpad mode**: one finger moves the pointer, tap = left click, double tap = double click, tap then hold = drag; two-finger tap = right click, two-finger swipe = scroll, pinch = zoom.
 - **Direct mode**: tap where you want to click, one-finger drag, long press = right click.
 - Bluetooth mice, trackpads and hardware keyboards work too (⌘ acts as Ctrl).
-- **Typing**: tap ⌨ (top right) to show the keyboard; any input method works. A bar above the keyboard has Esc, Tab, Ctrl, Alt, Shift, Win, arrows etc. Tap Ctrl/Alt/Shift/Win to latch it, then press the next key for a shortcut.
+- **Typing**: tap ⌨ (bottom left) to show the keyboard; any input method works. A bar above the keyboard has Esc, Tab, Ctrl, Alt, Shift, Win, arrows etc. Tap Ctrl/Alt/Shift/Win to latch it, then press the next key for a shortcut.
 - The web client only accepts Tailscale and local connections. To disable it, add `WebPort=0` to `host.ini`.
 - The web client does not support clipboard, file transfer or microphone yet (use RCClient).
 
@@ -264,6 +268,7 @@ Connect to any Linux machine you have an SSH account on — nothing is installed
 
 ### Linux on the iPad (web client)
 On the iPad web client, tap "**Linux (SSH)**" on the sign-in screen or in the ☰ menu (or open `http://<host Tailscale IP>:<port>/linux`). The SSH connection is made by the **host PC**; the iPad only displays it, so:
+- **With several PCs, go through the one that has the VPN**: tap "Change" next to "Via" on the Linux page. Remote desktop and Linux can use different PCs, each remembered. Every PC has its own list of Linux connections and VPN settings. The chosen PC also needs this version for uploads and text previews.
 - **Only the host PC needs the VPN** (choose the VPN app in RCClient on that PC); the iPad needs no VPN. If a connection has a VPN selected, the PC connects it for you; if that can't be done automatically (e.g. a code is needed) the page asks you to finish it over remote desktop, and sign-in continues automatically. "Disconnect the VPN when done" works here too.
 - The file panel (tap "Files" in portrait): tap folders to open; ⋯ or long-press for more (open/preview, download to iPad, rename, delete, cd here in the terminal); "Upload" picks files or photos from the iPad; "Follow" tracks the terminal folder; "Grid" shows thumbnails for finding images.
 - **Image viewer**: tap an image for full screen; pinch to zoom, double-tap to zoom, swipe left/right for previous/next, swipe down to close; "Download" saves to the iPad, long-press the image to add it to Photos.
@@ -285,6 +290,8 @@ On the iPad web client, tap "**Linux (SSH)**" on the sign-in screen or in the �
 - Performance stats are written to the host's `host.log` every 10 seconds.
 - Check whether Tailscale is direct: `tailscale ping <other IP>` — `via DERP(...)` means relayed (slower).
 - After updating the host, update RCClient to the same version too.
+- **Small animations are sent less often**: after 1 second without input, when only a small area is changing (spinners, timers), at most 5 frames per second are sent. Input or a large change restores full speed. To adjust it, add `IdleFps=10` (frames per second) to `host.ini` on the host, or `IdleFps=0` for no limit, then restart RCHost.
+- **Network log**: while connected, both ends' network condition is written every 10 seconds to `network.log` on the host (tray icon → "View network log"). The client pings its router, `1.1.1.1` and the host. When it feels slow, click "Network log → Mark: it is slow now" on the toolbar. The web client only provides the host's half.
 
 ## Security
 - The password is never sent over the network: a key derived with PBKDF2-SHA256 is used for challenge/response, and both sides verify each other.

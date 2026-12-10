@@ -170,6 +170,8 @@ namespace RemoteControl
         public int WebPort = -1;
         // 網頁版預設只接受 Tailscale 連線（密碼走 Tailscale 的加密通道）；1 = 也接受區域網路
         public bool WebAllowLan;
+        // 沒有操作時，小範圍動畫（轉圈、計時）每秒最多送幾張；0 = 不限制
+        public int IdleFps = 5;
         // 收到的檔案存放位置（可在 host.ini 加 Inbox=路徑 自訂）
         public string Inbox = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), L.T("遠端傳來的檔案", "Files from remote"));
 
@@ -191,6 +193,7 @@ namespace RemoteControl
                 else if (k == "inbox" && v.Length > 0) c.Inbox = Environment.ExpandEnvironmentVariables(v);
                 else if (k == "webport") c.WebPort = int.Parse(v);
                 else if (k == "logdays") Log.KeepDays = Math.Max(0, int.Parse(v));
+                else if (k == "idlefps") c.IdleFps = Math.Max(0, Math.Min(60, int.Parse(v)));
                 else if (k == "weballowlan") c.WebAllowLan = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase);
             }
             if (c.Salt == null || c.Salt.Length != 16 || prot == null) throw new InvalidDataException(L.T("host.ini 不完整，請執行 RCHost.exe --setup", "host.ini is incomplete, please run RCHost.exe --setup"));
@@ -368,6 +371,9 @@ namespace RemoteControl
             Log.Write("連線成功: " + ip);
 
             HostSession s = new HostSession(ch, cfg.Inbox);
+            s.IdleFrameMs = cfg.IdleFps > 0 ? 1000 / cfg.IdleFps : 0;
+            s.RemoteIp = ip;
+            NetLog.Write("===== 連線開始: " + ip + " =====");
             HostSession old;
             lock (sessLock) { old = current; current = s; }
             if (old != null) { old.Stop(); old.Finished.WaitOne(5000); }
@@ -382,6 +388,7 @@ namespace RemoteControl
                 bool idle;
                 lock (sessLock) { if (current == s) current = null; idle = current == null; }
                 Log.Write("連線結束: " + ip);
+                NetLog.Write("===== 連線結束: " + ip + " =====");
                 if (idle)
                 {
                     // 沒有其他連線了：進入黑屏待命（看起來像關螢幕，但不會觸發待機斷線），
@@ -429,11 +436,28 @@ namespace RemoteControl
         DxgiCapture dx;
         int dxRetryAt;              // Environment.TickCount
         bool needSeed = true;       // DXGI 第一張是黑的，先用 GDI 抓一張完整畫面
-        long lastDxFrame, lastGdi, lastChange;
+        long lastDxFrame, lastGdi;
         long gdiUntil;              // 在這之前改用 GDI（DXGI 停住時）
         int staleLogs;
         bool dxLogged;
         Rectangle[] lowQ;           // 每一條：移動中用低畫質送過、等靜止後要補清晰版的範圍
+
+        // 沒有操作時的小範圍動畫（思考中的轉圈、計時）：降低更新次數，不要一直佔用網路
+        const int CalmAfterMs = 1000;       // 最後一次操作後多久算「沒有操作」
+        const int SmallAreaDiv = 10;        // 變動面積小於畫面的 1/10 才算小範圍
+        public int IdleFrameMs = 200;       // 兩張之間至少隔多久；0 = 不限制
+        long lastInputMs;                   // clock 的時間
+        long lastDiffSend = -100000;
+        long lastBig = -100000;             // 最後一次大範圍變動（用低畫質送）的時間
+        bool held;                          // 有變動還沒送（等時間到再一起送）
+
+        // 網路紀錄（寫到 network.log）
+        public string RemoteIp = "";
+        readonly UplinkMeter uplink = new UplinkMeter();
+        readonly object netLock = new object();
+        long ackSum, ackMax, ackCount;      // 送出到收到回應的時間，用 bwLock 保護
+        string tsPath = "";
+        long tsPathAt = -100000;
 
         // 效能統計（寫到 host.log）
         long statStart, statFrames, statBytes, statCapMs, statEncMs, statCaps;
@@ -483,8 +507,8 @@ namespace RemoteControl
                 if (!credits.Wait(500)) continue;
                 while (running)
                 {
-                    // DXGI 本身會等畫面變動；GDI 每次都要整張抓，最多 25 張/秒
-                    int minMs = dx != null && sw.ElapsedMilliseconds >= gdiUntil ? MinFrameMs : 40;
+                    // DXGI 本身會等畫面變動；GDI 每次都要整張抓，最多 25 張/秒。有小變動留著沒送時也不用抓那麼勤
+                    int minMs = !held && dx != null && sw.ElapsedMilliseconds >= gdiUntil ? MinFrameMs : 40;
                     long wait = lastCapture + minMs - sw.ElapsedMilliseconds;
                     if (wait > 0) Thread.Sleep((int)wait);
                     lastCapture = sw.ElapsedMilliseconds;
@@ -509,9 +533,35 @@ namespace RemoteControl
             if (statFrames > 0)
                 Log.Write("效能: " + statMode + " " + statFrames / secs + " 張/秒, " + statBytes / 1024 / secs + " KB/秒, 擷取平均 " +
                     (statCaps > 0 ? statCapMs / statCaps : 0) + " ms, 壓縮平均 " + statEncMs / statFrames + " ms");
+            WriteNetLog(now, secs);
             if (statFrames > 0 && bwEst > 0)
                 Log.Write("網路: 估計 " + (int)(bwEst / 1024) + " KB/秒, 來回 " + (rttMin < double.MaxValue ? (int)rttMin : -1) + " ms, 解析度 " + (div == 1 ? "原始" : "一半"));
             statStart = now; statFrames = statBytes = statCapMs = statEncMs = statCaps = 0;
+        }
+
+        void WriteNetLog(long now, long secs)
+        {
+            long sum, max, n;
+            lock (bwLock) { sum = ackSum; max = ackMax; n = ackCount; ackSum = ackMax = ackCount = 0; }
+            string s = "被控端 | 送出 " + statBytes / 1024 / secs + " KB/秒, " + (statFrames / (double)secs).ToString("0.0") + " 張/秒 | 回應 " +
+                (n > 0 ? sum / n + "（最慢 " + max + "）ms" : "沒有") + (secs > 15 ? " | 這段共 " + secs + " 秒" : "");
+            // 查網路卡和 Tailscale 要一點時間，不要擋住畫面
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    lock (netLock)
+                    {
+                        if (now - tsPathAt >= 60000)
+                        {
+                            tsPathAt = now;
+                            tsPath = NetLog.TailscalePath(System.Text.RegularExpressions.Regex.Match(RemoteIp, @"^[0-9.]+").Value);
+                        }
+                        NetLog.Write(s + " | " + uplink.Sample() + " | " + tsPath);
+                    }
+                }
+                catch { }
+            });
         }
 
         /// <summary>
@@ -525,6 +575,7 @@ namespace RemoteControl
                 if (inflight.Count == 0) return;
                 long[] f = inflight.Dequeue();
                 long now = clock.ElapsedMilliseconds;
+                ackSum += now - f[0]; ackMax = Math.Max(ackMax, now - f[0]); ackCount++;
                 bool idle = f[0] >= lastAckMs;          // 送出時線路是空的：時間包含一次來回
                 long start = Math.Max(f[0], lastAckMs);
                 lastAckMs = now;
@@ -693,20 +744,20 @@ namespace RemoteControl
                 }
             }
             if (changed && div != 1) Downscale();
+            bool fresh = changed;
+            if (held) changed = true;       // 之前留著沒送的變動
             statMode = dx != null && !gdiMode ? "DXGI" : "GDI";
-            if (changed) { statCapMs += t.ElapsedMilliseconds; statCaps++; }
+            if (fresh) { statCapMs += t.ElapsedMilliseconds; statCaps++; }
 
             int W = outW, H = outH, bands = lowQ.Length;
             bool full = forceFull;
             forceFull = false;
-            bool refine = false;
-            if (!changed && !full)
-            {
-                // 畫面靜止：把移動中送出的低畫質區域補成清晰版
-                if (now - lastChange < 150) return null;
-                for (int i = 0; i < bands; i++) if (!lowQ[i].IsEmpty) { refine = true; break; }
-                if (!refine) return null;
-            }
+            // 大範圍變動停下來後，把低畫質區域補成清晰版。只看大範圍變動：角落有小動畫一直在轉時也要補，不然會一直是馬賽克
+            bool blurry = false;
+            if (now - lastBig >= 150)
+                for (int i = 0; i < bands; i++) if (!lowQ[i].IsEmpty) { blurry = true; break; }
+            bool refine = !changed && !full;
+            if (refine && !blurry) return null;
 
             List<Rectangle> rects = new List<Rectangle>();
             List<bool> low = new List<bool>();
@@ -734,14 +785,23 @@ namespace RemoteControl
                     maxX = Math.Min(W - 1, maxX | 15);
                     rects.Add(new Rectangle(minX, y0, maxX - minX + 1, bh));
                 }
-                foreach (Rectangle r in rects)
+                foreach (Rectangle r in rects) area += (long)r.Width * r.Height;
+                // 沒有操作、只有一小塊在動：時間還沒到就先留著。有操作或大範圍變動會立刻送
+                held = !full && !probe && rects.Count > 0 && IdleFrameMs > 0 && now - lastDiffSend < IdleFrameMs &&
+                    now - Interlocked.Read(ref lastInputMs) > CalmAfterMs && area * SmallAreaDiv < (long)W * H;
+                if (held || rects.Count == 0)
                 {
-                    area += (long)r.Width * r.Height;
-                    Array.Copy(cur, r.Y * W, prev, r.Y * W, r.Height * W);
+                    if (!blurry) return null;
+                    rects.Clear();          // 小變動先留著，這次只補清晰版
+                    refine = true;
                 }
-                if (rects.Count == 0) return null;
-                lastChange = now;
-                if (probe)
+                else
+                {
+                    foreach (Rectangle r in rects) Array.Copy(cur, r.Y * W, prev, r.Y * W, r.Height * W);
+                    lastDiffSend = now;
+                    if (area * 4 > (long)W * H) lastBig = now;
+                }
+                if (probe && !refine)
                 {
                     // DXGI 漏掉了變動：叫醒螢幕，接下來 5 秒先用 GDI，之後再試 DXGI
                     Native.WakeDisplay();
@@ -773,6 +833,12 @@ namespace RemoteControl
                     }
                 }
                 if (moving) q = lowQuality;
+                else if (blurry)
+                {
+                    // 只有小變動：順便把其他條也補清晰
+                    for (int bi = 0; bi < bands; bi++)
+                        if (!lowQ[bi].IsEmpty) { rects.Add(lowQ[bi]); lowQ[bi] = Rectangle.Empty; }
+                }
             }
 
             // 每一條各自壓縮，多核心同時做
@@ -871,8 +937,13 @@ namespace RemoteControl
                 {
                     byte[] m = ch.Receive();
                     BinaryReader r = Msg.Reader(m);
+                    if ((m[0] >= Proto.MouseMove && m[0] <= Proto.Key) || m[0] == Proto.KeyText)
+                        Interlocked.Exchange(ref lastInputMs, clock.ElapsedMilliseconds);
                     switch (m[0])
                     {
+                        case Proto.NetNote:
+                            NetLog.Write(NetLog.Clean(r.ReadString()));
+                            break;
                         case Proto.Ack:
                             OnAck();
                             try { credits.Release(); } catch (SemaphoreFullException) { }

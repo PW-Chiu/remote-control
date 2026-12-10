@@ -225,6 +225,12 @@ namespace RemoteControl
             string route = path; string query = "";
             int q = path.IndexOf('?');
             if (q >= 0) { route = path.Substring(0, q); query = path.Substring(q + 1); }
+            // 網頁可能是另一台電腦（入口電腦）提供的：瀏覽器上傳、預覽前會先用 OPTIONS 詢問
+            if (method == "OPTIONS")
+            {
+                Head(ns, "204 No Content", "text/plain", 0, "Access-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: Range, Content-Type\r\nAccess-Control-Max-Age: 600\r\n");
+                return true;
+            }
             Dictionary<string, string> args = ParseQuery(query);
             string id, p;
             args.TryGetValue("id", out id); args.TryGetValue("p", out p);
@@ -431,10 +437,11 @@ namespace RemoteControl
             Text(ns, "200 OK", "ok");
         }
 
+        // Access-Control-Allow-Origin: * 不會放寬權限：這裡不用 cookie，沒有連線代號（128 位元亂數）什麼都讀不到
         static void Head(Stream ns, string status, string type, long len, string extra)
         {
             byte[] h = Encoding.UTF8.GetBytes("HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + len +
-                "\r\n" + (extra.Contains("Cache-Control") ? "" : "Cache-Control: no-store\r\n") + extra + "Connection: close\r\n\r\n");
+                "\r\n" + (extra.Contains("Cache-Control") ? "" : "Cache-Control: no-store\r\n") + extra + "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n");
             ns.Write(h, 0, h.Length);
         }
 

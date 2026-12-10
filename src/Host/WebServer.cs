@@ -150,10 +150,10 @@ namespace RemoteControl
                     Reply(ns, "200 OK", "text/html; charset=utf-8", Resource("web.html"));
                 else if (path == "/linux" || path.StartsWith("/linux?"))
                     Reply(ns, "200 OK", "text/html; charset=utf-8", Resource("linux.html"));
-                else if (path == "/xterm.js" || path == "/addon-fit.js")
-                    Reply(ns, "200 OK", "application/javascript; charset=utf-8", Resource(path.Substring(1)));
+                else if (path == "/devices.js" || path == "/xterm.js" || path == "/addon-fit.js")
+                    Reply(ns, "200 OK", "application/javascript; charset=utf-8", Resource(path.Substring(1)), path != "/devices.js");
                 else if (path == "/xterm.css")
-                    Reply(ns, "200 OK", "text/css; charset=utf-8", Resource("xterm.css"));
+                    Reply(ns, "200 OK", "text/css; charset=utf-8", Resource("xterm.css"), true);
                 else if (path == "/icon.png" || path.StartsWith("/icon.png?"))
                     Reply(ns, "200 OK", "image/png", Resource("web-icon.png"));
                 else if (path == "/manifest.json")
@@ -221,10 +221,10 @@ namespace RemoteControl
             }
         }
 
-        static void Reply(Stream ns, string status, string type, byte[] body)
+        static void Reply(Stream ns, string status, string type, byte[] body, bool cache = false)
         {
             byte[] h = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + "\r\nContent-Type: " + type +
-                "\r\nContent-Length: " + body.Length + "\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n");
+                "\r\nContent-Length: " + body.Length + "\r\nCache-Control: " + (cache ? "max-age=86400" : "no-cache") + "\r\nConnection: close\r\n\r\n");
             ns.Write(h, 0, h.Length);
             ns.Write(body, 0, body.Length);
             ns.Flush();

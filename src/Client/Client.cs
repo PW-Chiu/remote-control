@@ -44,10 +44,21 @@ namespace RemoteControl
 
     static class ClientProgram
     {
+        static string ClientSettingsDir
+        {
+            get
+            {
+                string d = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemoteControl");
+                Directory.CreateDirectory(d);
+                return d;
+            }
+        }
+
         [STAThread]
         static void Main()
         {
             Dpi.Enable();
+            NetLog.Dir = ClientSettingsDir;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             while (true)
@@ -406,6 +417,28 @@ namespace RemoteControl
         bool fullscreen;
         FormWindowState prevState;
 
+        // ---- 網路紀錄 ----
+        ClientNetMonitor netMon;
+        long netFrames, netDecodeMs, netBytes;
+        readonly System.Diagnostics.Stopwatch netClock = System.Diagnostics.Stopwatch.StartNew();
+
+        /// <summary>從上次呼叫到現在收到的畫面：流量、張數、解壓縮加繪製的時間。</summary>
+        string NetStats()
+        {
+            double secs = Math.Max(0.5, netClock.Elapsed.TotalSeconds);
+            netClock.Restart();
+            long n = Interlocked.Exchange(ref netFrames, 0), ms = Interlocked.Exchange(ref netDecodeMs, 0);
+            long b = ch.BytesReceived, d = b - netBytes;
+            netBytes = b;
+            return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 處理 {2} ms", d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0);
+        }
+
+        void MarkSlow(object s, EventArgs e)
+        {
+            if (netMon != null) netMon.Mark();
+            view.Focus();
+        }
+
         int quality;
         bool privacy, offOnExit;
         readonly ToolStripButton privacyBtn = new ToolStripButton();
@@ -568,6 +601,10 @@ namespace RemoteControl
                 FileMsg.OpenFolder(LocalInbox);
             });
             bar.Items.Add(fileMenu);
+            ToolStripDropDownButton netMenu = new ToolStripDropDownButton(L.T("網路紀錄", "Network log"));
+            netMenu.DropDownItems.Add(L.T("標記：現在很卡", "Mark: it is slow now"), null, MarkSlow);
+            netMenu.DropDownItems.Add(L.T("開啟這台電腦的紀錄", "Open the log on this PC"), null, delegate { NetLog.Open(); });
+            bar.Items.Add(netMenu);
             AddButton(L.T("斷開", "Disconnect"), delegate { Close(); });
 
             xferCancel.Text = L.T("取消傳輸", "Cancel transfer");
@@ -622,6 +659,8 @@ namespace RemoteControl
                 rx.IsBackground = true;
                 rx.Start();
                 statTimer.Start();
+                netMon = new ClientNetMonitor(addr, NetStats, delegate (string s) { Send(Msg.Build(Proto.NetNote, delegate (BinaryWriter w) { w.Write(s); })); });
+                netMon.Start();
                 view.Focus();
             };
             Deactivate += delegate { ReleaseKeys(); ReleaseButtons(); };
@@ -629,6 +668,7 @@ namespace RemoteControl
             FormClosed += delegate
             {
                 closing = true;
+                if (netMon != null) netMon.Disconnected();
                 statTimer.Stop();
                 xferTimer.Stop();
                 FileSender us = upSender;
@@ -1048,6 +1088,7 @@ namespace RemoteControl
             l.Margin = new Padding(4, 0, 12, 0);
             miniBar.Controls.Add(l);
             miniBar.Controls.Add(MiniButton(L.T("退出全螢幕", "Exit full screen"), delegate { ToggleFullscreen(null, EventArgs.Empty); }));
+            miniBar.Controls.Add(MiniButton(L.T("標記：現在很卡", "Mark: slow now"), delegate { MarkSlow(null, EventArgs.Empty); }));
             miniBar.Controls.Add(MiniButton(L.T("斷開", "Disconnect"), delegate { Close(); }));
 
             miniTimer.Interval = 15;
@@ -1273,6 +1314,7 @@ namespace RemoteControl
                                 int count = r.ReadInt32();
                                 if (count > 0)
                                 {
+                                    System.Diagnostics.Stopwatch dt = System.Diagnostics.Stopwatch.StartNew();
                                     Rectangle[] rs = new Rectangle[count];
                                     byte[][] data = new byte[count][];
                                     for (int i = 0; i < count; i++)
@@ -1325,6 +1367,8 @@ namespace RemoteControl
                                     }
                                     foreach (Bitmap b in imgs) if (b != null) b.Dispose();
                                     Interlocked.Increment(ref frames);
+                                    Interlocked.Increment(ref netFrames);
+                                    Interlocked.Add(ref netDecodeMs, dt.ElapsedMilliseconds);
                                     RequestRepaint(changed);
                                 }
                                 ch.Send(new byte[] { Proto.Ack });
