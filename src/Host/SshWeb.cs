@@ -1,4 +1,4 @@
-// 網頁版的「連 Linux（SSH）」：iPad 只負責顯示，真正的 SSH / SFTP 連線由這台電腦（被控端）建立。
+﻿// 網頁版的「連 Linux（SSH）」：iPad 只負責顯示，真正的 SSH / SFTP 連線由這台電腦（被控端）建立。
 // 所以學校 VPN 只要在這台電腦上連線（FortiClient），iPad 不需要裝 VPN。
 //
 // /ssh            WebSocket：第一則文字訊息是連線密碼（跟遠端桌面相同），之後
@@ -38,6 +38,8 @@ namespace RemoteControl
         }
         internal static void Add(SshBridge b) { lock (bridges) bridges[b.Id] = b; }
         internal static void Remove(SshBridge b) { lock (bridges) { SshBridge x; if (bridges.TryGetValue(b.Id, out x) && x == b) bridges.Remove(b.Id); } }
+        /// <summary>有 iPad 的 Linux 連線還開著（自動更新要等它結束）。</summary>
+        public static bool Busy { get { lock (bridges) { foreach (SshBridge b in bridges.Values) if (!b.Disposed && b.Alive) return true; } return false; } }
 
         static bool DllOk
         {

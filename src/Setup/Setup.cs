@@ -1,4 +1,4 @@
-// 一鍵安裝程式：RemoteControl-Setup.exe（裡面包含 RCHost、RCClient 與函式庫）
+﻿// 一鍵安裝程式：RemoteControl-Setup.exe（裡面包含 RCHost、RCClient 與函式庫）
 // 控制端裝到 %LOCALAPPDATA%\RemoteControl 並建立桌面 / 開始選單捷徑；
 // 被控端（需要系統管理員權限）另外設定密碼、登入自動啟動、防火牆，跟 scripts\install-host.ps1 做的事一樣。
 // 重新執行就是更新：保留原本的密碼與設定。
@@ -20,8 +20,9 @@ namespace RemoteControl
     static class SetupProgram
     {
         [STAThread]
-        static void Main(string[] args)
+        static int Main(string[] args)
         {
+            if (Array.IndexOf(args, "--update") >= 0) return SilentUpdate.Run();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool client = true, host = false, auto = false;
@@ -35,12 +36,127 @@ namespace RemoteControl
                 }
             }
             Application.Run(new SetupForm(client, host, auto));
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// 被控端自動更新用：RemoteControl-Setup.exe --update。不顯示任何視窗，
+    /// 只更新這台已經裝好的部分（保留密碼與設定），結果寫在 host.log。
+    /// 正在使用中的檔案（例如開著的 RCClient）先改名成 .old 再放新檔，下次開啟就是新版。
+    /// </summary>
+    static class SilentUpdate
+    {
+        static string dir;
+
+        public static int Run()
+        {
+            // 測試用：裝到別的資料夾，且不結束、不啟動任何被控端
+            string test = Environment.GetEnvironmentVariable("RC_UPDATE_TEST_DIR");
+            bool testing = !string.IsNullOrEmpty(test);
+            dir = testing ? test : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RemoteControl");
+            string hostExe = Path.Combine(dir, "RCHost.exe");
+            bool host = File.Exists(hostExe) && File.Exists(Path.Combine(dir, "host.ini"));
+            bool client = File.Exists(Path.Combine(dir, "RCClient.exe"));
+            bool stopped = false;
+            try
+            {
+                Write("自動更新: 安裝程式 v" + AppVersion.Value + " 開始（" + (client ? "控制端 " : "") + (host ? "被控端" : "") + "）");
+                if (host && !testing)
+                {
+                    foreach (Process p in Process.GetProcessesByName("RCHost"))
+                    {
+                        try
+                        {
+                            if (!string.Equals(p.MainModule.FileName, hostExe, StringComparison.OrdinalIgnoreCase)) continue;
+                            p.Kill(); p.WaitForExit(5000); stopped = true;
+                        }
+                        catch { }
+                    }
+                    if (stopped) Thread.Sleep(800);
+                }
+                if (client) { Replace("RCClient.exe"); Replace("app.ico"); }
+                if (host) { Replace("RCHost.exe"); Replace("xterm.js-LICENSE.txt"); }
+                Replace("Renci.SshNet.dll");
+                Replace("SSH.NET-LICENSE.txt");
+                Replace("LICENSE.txt");
+                if (stopped) RunWait(hostExe, "--restore-display");
+                Write("自動更新: 完成，已更新到 v" + AppVersion.Value);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Write("自動更新: 失敗 " + ex.Message);
+                return 1;
+            }
+            finally
+            {
+                // 不論成功與否都要讓被控端回來，不然就再也連不到這台
+                if (host && !testing)
+                {
+                    try { Process.Start(hostExe); } catch (Exception ex) { Write("自動更新: 無法啟動被控端 " + ex.Message); }
+                }
+            }
+        }
+
+        static void Replace(string name)
+        {
+            string path = Path.Combine(dir, name), tmp = path + ".new", old = path + ".old";
+            Exception last = null;
+            for (int i = 0; i < 10; i++)
+            {
+                try
+                {
+                    using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+                    {
+                        if (s == null) throw new Exception("missing resource " + name);
+                        using (FileStream f = File.Create(tmp)) s.CopyTo(f);
+                    }
+                    if (File.Exists(path))
+                    {
+                        try { File.Delete(path); }
+                        catch
+                        {
+                            // 使用中的檔案不能刪，但可以改名
+                            if (File.Exists(old)) File.Delete(old);
+                            File.Move(path, old);
+                        }
+                    }
+                    File.Move(tmp, path);
+                    return;
+                }
+                catch (IOException ex) { last = ex; Thread.Sleep(500); }
+                catch (UnauthorizedAccessException ex) { last = ex; Thread.Sleep(500); }
+            }
+            try { File.Delete(tmp); } catch { }
+            throw new Exception(name + ": " + last.Message);
+        }
+
+        static void RunWait(string file, string args)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(file, args);
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process p = Process.Start(psi)) p.WaitForExit(30000);
+            }
+            catch { }
+        }
+
+        static void Write(string s)
+        {
+            try
+            {
+                File.AppendAllText(Path.Combine(dir, "host.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + s + "\r\n", System.Text.Encoding.UTF8);
+            }
+            catch { }
         }
     }
 
     class SetupForm : Form
     {
-        const string Version = "1.4.0";
+        const string Version = AppVersion.Value;
         readonly string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RemoteControl");
         readonly CheckBox cbClient = new CheckBox(), cbHost = new CheckBox();
         readonly Button go = new Button(), close = new Button(), openClient = new Button();

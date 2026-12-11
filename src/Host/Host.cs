@@ -80,6 +80,22 @@ namespace RemoteControl
             t.IsBackground = true;
             t.Start();
 
+            // 自動更新：剛才在黑屏待命時被更新，就回到黑屏
+            try
+            {
+                string rs = Updater.ResumeStandbyFlag;
+                if (File.Exists(rs))
+                {
+                    bool fresh = (DateTime.Now - File.GetLastWriteTime(rs)).TotalMinutes < 10;
+                    File.Delete(rs);
+                    if (fresh) { Log.Write("自動更新完成，回到黑屏待命"); PrivacyOverlay.EnterStandbyBlack(); }
+                }
+            }
+            catch { }
+            Updater.CanInstall = delegate { return !server.HasSession && !SshWeb.Busy; };
+            Updater.InStandby = delegate { return PrivacyOverlay.IsOn && PrivacyOverlay.ExitOnLocalInput; };
+            Updater.Start();
+
             // 新式待機的電腦螢幕一關就會待機斷線：請 Windows 不要因閒置關螢幕/睡眠（改用黑屏待命）
             Native.KeepAwake();
             Application.EnableVisualStyles();

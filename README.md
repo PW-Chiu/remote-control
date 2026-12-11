@@ -1,4 +1,4 @@
-**English** | [中文](README.zh-TW.md)
+﻿**English** | [中文](README.zh-TW.md)
 
 # Remote Control — Lightweight Remote Desktop
 
@@ -93,6 +93,8 @@ When the remote PC is in "black-screen standby after disconnect" and someone tou
 - **Host**: other PCs / the iPad connect to this PC. Asks for administrator rights once, then does everything in "3. Install the host" below (password, autostart, firewall).
 
 Running a newer `RemoteControl-Setup.exe` later updates in place and keeps your password and settings. Everything goes to `%LOCALAPPDATA%\RemoteControl`.
+
+**Automatic updates (from v1.5.0)**: a PC with the host installed checks the latest GitHub release every 6 hours. A new version is downloaded and its publisher signature is checked; only a correctly signed installer is installed, and only while nobody is connected (the controller on the same PC is updated too). Results go to `host.log`. Turn it off, or check now, from the tray icon's menu. Versions before v1.5.0 need one manual install first.
 
 The zip (`RemoteControl-*.zip`, with `Host` and `Client` folders) is still on the Release page if you prefer it.
 

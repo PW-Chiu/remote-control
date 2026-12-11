@@ -76,6 +76,18 @@ namespace RemoteControl
             en.Click += delegate { SwitchLanguage(true); };
             lang.DropDownItems.Add(zh); lang.DropDownItems.Add(en);
             menu.Items.Add(lang);
+            ToolStripMenuItem upd = new ToolStripMenuItem(L.T("自動更新", "Automatic updates"));
+            upd.Checked = Updater.Enabled;
+            upd.Click += delegate { Updater.Enabled = !Updater.Enabled; upd.Checked = Updater.Enabled; };
+            menu.Items.Add(upd);
+            menu.Items.Add(L.T("立即檢查更新（目前 v", "Check for updates now (current v") + Updater.Current.ToString(3) + L.T("）", ")"), null, delegate
+            {
+                icon.ShowBalloonTip(3000, "Remote Control", L.T("正在檢查更新…", "Checking for updates..."), ToolTipIcon.Info);
+                Updater.CheckNow(delegate (string s)
+                {
+                    try { menu.BeginInvoke((MethodInvoker)delegate { icon.ShowBalloonTip(6000, "Remote Control", s, ToolTipIcon.Info); }); } catch { }
+                });
+            });
             menu.Items.Add(L.T("重新啟動", "Restart"), null, delegate { HostProgram.Restart(server); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(L.T("結束 Remote Control", "Exit Remote Control"), null, delegate { ExitApp(); });
