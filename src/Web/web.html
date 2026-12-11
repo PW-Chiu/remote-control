@@ -70,6 +70,9 @@
     width:72px; height:28px; padding:0; border-radius:14px; border:1px solid rgba(255,255,255,.25); background:rgba(20,22,26,.55);
     display:none; align-items:center; justify-content:center; font-size:17px; line-height:1; z-index:10; touch-action:none; }
   #kbBtn.on { background:var(--accent); border-color:var(--accent); }
+  /* 按鈕要扁才放得進黑邊，但手指點的範圍放大：往上多 18、往下到螢幕邊、左右各 4（兩顆之間剛好不重疊） */
+  #fab::before, #kbBtn::before { content:''; position:absolute; left:-4px; right:-4px; top:-18px; bottom:-8px; }
+  #fab, #kbBtn { overflow:visible; }
   /* 隱藏的輸入框：叫出 iPad 鍵盤、接收輸入法文字 */
   #kb { position:fixed; left:0; top:0; width:2px; height:2px; opacity:0; border:0; padding:0; font-size:16px;
     color:transparent; background:transparent; caret-color:transparent; resize:none; z-index:-1; }
@@ -361,6 +364,11 @@ function reportView() {
   var t = '網頁畫面 | 視窗 ' + innerWidth + 'x' + innerHeight + ' | 可見 ' + (vv ? n(vv.width) + 'x' + n(vv.height) + ' 位移 ' + n(vv.offsetTop) : '-') + ' 整個螢幕 ' + view.full + ' | 狀態列 ' + (view.bar || 0) + ' | 捲動 ' + n(scrollY) +
     ' | 底層 ' + n(s.top) + '~' + n(s.bottom) + ' | 遠端 ' + W + 'x' + H + ' 顯示在 ' + n(c.left) + ',' + n(c.top) + '~' + n(c.right) + ',' + n(c.bottom) +
     ' | 像素比 ' + devicePixelRatio + (navigator.standalone ? ' | 主畫面圖示' : ' | 瀏覽器');
+  note(t);
+}
+// 寫一行到被控端的 network.log
+function note(t) {
+  if (!ws || ws.readyState !== 1) return;
   var b = new TextEncoder().encode(t), m = [32], len = b.length;
   while (len > 127) { m.push(len & 127 | 128); len >>= 7; }
   m.push(len);
@@ -932,6 +940,19 @@ function onTap(el, fn) {
   el.addEventListener('click', function (e) { fn(e); });
 }
 onTap($('kbBtn'), function () { if (kbOpen()) kb.blur(); else kb.focus(); });
+// 網頁被捲動時，iPad 判斷點在哪裡會跟畫面對不上，最下面的按鈕要點兩次。沒開鍵盤時一律捲回原位
+addEventListener('scroll', function () { if (keys.style.display !== 'flex' && (scrollX || scrollY)) window.scrollTo(0, 0); });
+// 鍵盤按鈕的前幾次點擊寫進 network.log（位置、捲動、焦點），按了沒反應時才查得到原因
+(function () {
+  var left = 8, b = $('kbBtn'), seen = function (e) {
+    if (left <= 0 || stage.style.display !== 'block') return;
+    left--;
+    var r = b.getBoundingClientRect(), t = e.changedTouches && e.changedTouches[0], vv = window.visualViewport, n = Math.round;
+    note('鍵盤按鈕 | ' + e.type + (t ? ' 點在 ' + n(t.clientX) + ',' + n(t.clientY) : '') + ' | 按鈕 ' + n(r.left) + ',' + n(r.top) + '~' + n(r.right) + ',' + n(r.bottom) +
+      ' | 捲動 ' + n(scrollY) + ' | 可見位移 ' + (vv ? n(vv.offsetTop) : '-') + ' | 視窗高 ' + innerHeight + ' | 焦點 ' + (kbOpen() ? '鍵盤' : (document.activeElement || {}).tagName));
+  };
+  ['touchstart', 'touchend', 'touchcancel', 'click'].forEach(function (k) { b.addEventListener(k, seen, { passive: true, capture: true }); });
+})();
 onTap($('kbHide'), function () { kb.blur(); });
 (function () {
   var bs = keys.querySelectorAll('button[data-vk], button[data-mod]');
