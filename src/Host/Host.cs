@@ -448,6 +448,7 @@ namespace RemoteControl
         public int IdleFrameMs = 200;       // 兩張之間至少隔多久；0 = 不限制
         long lastInputMs;                   // clock 的時間
         long lastDiffSend = -100000;
+        bool bigStreak;                     // 上一次大範圍變動在 0.4 秒內：正在捲動 / 拖曳
         long lastBig = -100000;             // 最後一次大範圍變動（用低畫質送）的時間
         bool held;                          // 有變動還沒送（等時間到再一起送）
 
@@ -799,7 +800,10 @@ namespace RemoteControl
                 {
                     foreach (Rectangle r in rects) Array.Copy(cur, r.Y * W, prev, r.Y * W, r.Height * W);
                     lastDiffSend = now;
-                    if (area * 4 > (long)W * H) lastBig = now;
+                    // 連續的大範圍變動（捲動、拖視窗）才算「在動」；按一下開視窗、換頁這種一次性的變動直接送清晰版，
+                    // 不然每按一下都會先看到模糊的一張再變清楚，像整個畫面閃一下
+                    if (area * 4 > (long)W * H) { bigStreak = now - lastBig < 400; lastBig = now; }
+                    else bigStreak = false;
                 }
                 if (probe && !refine)
                 {
@@ -812,7 +816,7 @@ namespace RemoteControl
 
             // 大範圍變動（捲動、拖視窗）時先用低畫質，靜止後再補清晰版
             int q = quality;
-            bool moving = !full && !refine && area * 4 > (long)W * H && quality > 35;
+            bool moving = !full && !refine && bigStreak && area * 4 > (long)W * H && quality > 35;
             int lowQuality = Math.Max(25, quality * 55 / 100);
             if (refine)
             {
