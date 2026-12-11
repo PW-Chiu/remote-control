@@ -40,7 +40,7 @@ namespace RemoteControl
 
     class SetupForm : Form
     {
-        const string Version = "1.3.0";
+        const string Version = "1.4.0";
         readonly string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RemoteControl");
         readonly CheckBox cbClient = new CheckBox(), cbHost = new CheckBox();
         readonly Button go = new Button(), close = new Button(), openClient = new Button();
