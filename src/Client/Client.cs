@@ -61,6 +61,18 @@ namespace RemoteControl
             NetLog.Dir = ClientSettingsDir;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            // 連線視窗關掉後還在排隊的工作（計時器、重畫）碰到已關閉的視窗：不跳錯誤視窗，只記下來
+            Application.ThreadException += delegate (object s, System.Threading.ThreadExceptionEventArgs e)
+            {
+                try
+                {
+                    File.AppendAllText(System.IO.Path.Combine(ClientSettingsDir, "client-error.log"),
+                        DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + e.Exception + Environment.NewLine + Environment.NewLine);
+                }
+                catch { }
+                if (e.Exception is ObjectDisposedException) return;
+                MessageBox.Show(e.Exception.Message, "Remote Control", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            };
             while (true)
             {
                 SecureChannel ch; string addr; int quality; bool privacy, offOnExit;
@@ -822,6 +834,7 @@ namespace RemoteControl
             FormClosed += delegate
             {
                 closing = true;
+                miniTimer.Stop();
                 if (d2d != null) { try { d2d.Dispose(); } catch { } d2d = null; }
                 viewSizeTimer.Stop();
                 viewSizeTimer.Dispose();
@@ -1294,6 +1307,7 @@ namespace RemoteControl
 
         void MiniTick()
         {
+            if (closing || IsDisposed) { miniTimer.Stop(); return; }
             if (!fullscreen) { HideMiniBarNow(); return; }
             // 滑鼠在工具條附近就保持顯示；離開 0.7 秒後收起
             Rectangle near = RectangleToScreen(new Rectangle(miniBar.Left - 40, 0, miniBar.Width + 80, miniBar.Height + 30));
