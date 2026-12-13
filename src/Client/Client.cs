@@ -1372,7 +1372,7 @@ namespace RemoteControl
                         finally { fb.UnlockBits(bd); }
                     }
                     fbDirty = Rectangle.Empty;
-                    if (!d2d.Draw(view.Handle, view.ClientSize, d)) view.Invalidate();   // 顯示卡重設：下次整張重傳
+                    if (!d2d.Draw(view.Handle, view.ClientSize, d)) { NetLog.Write("控制端：顯示卡重設，重新上傳畫面"); view.Invalidate(); }   // 顯示卡重設：下次整張重傳
                 }
                 Interlocked.Increment(ref paintCount);
                 Interlocked.Add(ref paintMs, sw.ElapsedMilliseconds);
@@ -1523,6 +1523,7 @@ namespace RemoteControl
                         case Proto.ScreenInfo:
                             {
                                 int w = r.ReadInt32(), h = r.ReadInt32();
+                                if (fb != null) NetLog.Write("控制端：遠端畫面大小改變 " + fb.Width + "x" + fb.Height + " → " + w + "x" + h);
                                 lock (fbLock)
                                 {
                                     Bitmap old = fb;

@@ -465,6 +465,10 @@ namespace RemoteControl
         DxgiCapture dx;
         int dxRetryAt;              // Environment.TickCount
         bool needSeed = true;       // DXGI 第一張是黑的，先用 GDI 抓一張完整畫面
+        // 已經有一張完整畫面：DXGI 中斷重接時不用 GDI 補抓。GDI 抓不到用顯示卡播的影片（會變黑），
+        // 播影片時 DXGI 一中斷就用 GDI，畫面會閃一下黑
+        bool haveImage;
+        int dxErrLogs;
         long lastDxFrame, lastGdi;
         long gdiUntil;              // 在這之前改用 GDI（DXGI 停住時）
         int staleLogs;
@@ -786,7 +790,7 @@ namespace RemoteControl
         {
             if (dx != null) { try { dx.Dispose(); } catch { } dx = null; }
             dxRetryAt = Environment.TickCount + retryMs;
-            needSeed = true;
+            needSeed = !haveImage;
         }
 
         byte[] Capture(long now)
@@ -798,6 +802,7 @@ namespace RemoteControl
             {
                 if (vsChanged)
                 {
+                    haveImage = false;
                     DisposeDx(0);
                     if (bmp != null) { bmp.Dispose(); bmp = null; }
                     screen = vs;
@@ -818,11 +823,13 @@ namespace RemoteControl
             bool changed = false;
             if (dx == null && Environment.TickCount - dxRetryAt >= 0)
             {
-                try { dx = new DxgiCapture(screen); needSeed = true; lastDxFrame = now; }
+                try { dx = new DxgiCapture(screen); needSeed = !haveImage; lastDxFrame = now; }
                 catch (Exception ex)
                 {
                     dx = null;
-                    dxRetryAt = Environment.TickCount + 10000;
+                    // 已經有畫面時（多半是暫時中斷，例如切換全螢幕播放）很快再試，少用 GDI
+                    dxRetryAt = Environment.TickCount + (haveImage ? 500 : 10000);
+                    if (dxLogged && dxErrLogs < 20) { dxErrLogs++; Log.Write("DXGI 重新連接失敗，暫時用 GDI: " + ex.Message); }
                     if (!dxLogged) { dxLogged = true; Log.Write("改用 GDI 擷取: " + ex.Message); }
                 }
             }
@@ -835,7 +842,12 @@ namespace RemoteControl
                 {
                     if (dx.Capture(fullBuf, 50)) { changed = true; lastDxFrame = now; probe = false; }
                 }
-                catch (Exception) { DisposeDx(1000); probe = false; }
+                catch (Exception ex)
+                {
+                    if (dxErrLogs < 20) { dxErrLogs++; Log.Write("DXGI 擷取中斷，立刻重新連接: " + ex.Message); }
+                    DisposeDx(0);
+                    probe = false;
+                }
             }
             // DXGI 不能用、剛開始、或太久沒新畫面（例如螢幕關著時 DXGI 不會更新）：用 GDI 補抓
             if (dx == null || needSeed || gdiMode || probe)
@@ -858,6 +870,7 @@ namespace RemoteControl
                     probe = false;
                 }
             }
+            if (changed) haveImage = true;
             if (changed && div != 1) Downscale();
             bool fresh = changed;
             if (held) changed = true;       // 之前留著沒送的變動
