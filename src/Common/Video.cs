@@ -274,13 +274,13 @@ namespace RemoteControl
         readonly byte[] nv12;
         long frameNo;
         int needInput;
-        const int Fps = 60;
+        public readonly int Fps;
         // 位元率控制：0 = CBR、2 = 不受限 VBR、3 = 固定品質（Quality 0-100）
         public static int RateMode = 2, Quality = -1, Qp = -1, MinQp = -1;
 
-        public H264Encoder(int w, int h, int kbps)
+        public H264Encoder(int w, int h, int kbps, int fps)
         {
-            Width = w; Height = h;
+            Width = w; Height = h; Fps = fps;
             MF.Startup();
             MF.MFT_REGISTER_TYPE_INFO inT = new MF.MFT_REGISTER_TYPE_INFO { guidMajorType = MF.MFMediaType_Video, guidSubtype = MF.MFVideoFormat_NV12 };
             MF.MFT_REGISTER_TYPE_INFO outT = new MF.MFT_REGISTER_TYPE_INFO { guidMajorType = MF.MFMediaType_Video, guidSubtype = MF.MFVideoFormat_H264 };

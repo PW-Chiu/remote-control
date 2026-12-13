@@ -446,6 +446,8 @@ namespace RemoteControl
         volatile bool highQuality;
         // 顯示卡串流（H.264）：控制端要求、而且這台有硬體編碼器時才用
         volatile bool videoWanted;
+        // 每秒最多幾張（控制端選 30 或 60）；編碼器也用同樣的張數
+        volatile int fpsLimit = 60;
         bool videoFailed;
         H264Encoder enc;
         int refreshLeft;
@@ -537,7 +539,8 @@ namespace RemoteControl
                 while (running)
                 {
                     // DXGI 本身會等畫面變動；GDI 每次都要整張抓，最多 25 張/秒。有小變動留著沒送時也不用抓那麼勤
-                    int minMs = !held && dx != null && sw.ElapsedMilliseconds >= gdiUntil ? MinFrameMs : 40;
+                    int capMs = Math.Max(MinFrameMs, 1000 / fpsLimit);
+                    int minMs = !held && dx != null && sw.ElapsedMilliseconds >= gdiUntil ? capMs : Math.Max(40, capMs);
                     long wait = lastCapture + minMs - sw.ElapsedMilliseconds;
                     if (wait > 0) Thread.Sleep((int)wait);
                     lastCapture = sw.ElapsedMilliseconds;
@@ -580,13 +583,13 @@ namespace RemoteControl
         {
             try
             {
-                if (enc == null || enc.Width != W || enc.Height != H)
+                if (enc == null || enc.Width != W || enc.Height != H || enc.Fps != fpsLimit)
                 {
                     DisposeEncoder();
                     if ((W & 1) != 0 || (H & 1) != 0) throw new Exception(L.T("解析度不是偶數：", "Resolution is not even: ") + W + "x" + H);
                     Stopwatch ot = Stopwatch.StartNew();
-                    enc = new H264Encoder(W, H, VideoKbps(W, H));
-                    Log.Write("顯示卡串流：" + enc.Name + "，" + W + "x" + H + "（開啟 " + ot.ElapsedMilliseconds + " ms）");
+                    enc = new H264Encoder(W, H, VideoKbps(W, H), fpsLimit);
+                    Log.Write("顯示卡串流：" + enc.Name + "，" + W + "x" + H + "，上限 " + fpsLimit + " fps（開啟 " + ot.ElapsedMilliseconds + " ms）");
                     SendVideoStatus(true, enc.Name);
                 }
                 else if (full) enc.ForceKeyFrame();
@@ -858,7 +861,7 @@ namespace RemoteControl
             if (changed && div != 1) Downscale();
             bool fresh = changed;
             if (held) changed = true;       // 之前留著沒送的變動
-            statMode = dx != null && !gdiMode ? "DXGI" : "GDI";
+            statMode = (dx != null && !gdiMode ? "DXGI" : "GDI") + (enc != null ? " + H.264（" + enc.Name + "）" : " + JPEG") + "，上限 " + fpsLimit + " fps";
             if (fresh) { statCapMs += t.ElapsedMilliseconds; statCaps++; }
 
             int W = outW, H = outH, bands = lowQ.Length;
@@ -1112,6 +1115,11 @@ namespace RemoteControl
                                 OffOnExit = r.ReadBoolean();
                                 // 舊版控制端沒有這個欄位
                                 bool hq = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
+                                if (r.BaseStream.Length - r.BaseStream.Position >= 4)
+                                {
+                                    int fps = Math.Max(10, Math.Min(60, r.ReadInt32()));
+                                    if (fps != fpsLimit) { fpsLimit = fps; Log.Write("每秒上限：" + fps + " 張"); }
+                                }
                                 if (hq != highQuality)
                                 {
                                     highQuality = hq;

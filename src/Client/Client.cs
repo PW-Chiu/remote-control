@@ -119,6 +119,15 @@ namespace RemoteControl
             set { try { File.WriteAllText(VideoPath, value ? "1" : "0"); } catch { } }
         }
 
+        static string FpsPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "fps.txt"); } }
+
+        /// <summary>每秒最多幾張（30 或 60；記住上次的選擇；預設 60）</summary>
+        public static int Fps
+        {
+            get { try { return File.Exists(FpsPath) && File.ReadAllText(FpsPath).Trim() == "30" ? 30 : 60; } catch { return 60; } }
+            set { try { File.WriteAllText(FpsPath, value.ToString()); } catch { } }
+        }
+
         static string MatchPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "match-resolution.txt"); } }
 
         /// <summary>自動配合解析度（記住上次的選擇；預設開）</summary>
@@ -414,6 +423,12 @@ namespace RemoteControl
                      ControlStyles.Selectable | ControlStyles.Opaque, true);
             BackColor = Color.Black;
         }
+
+        /// <summary>用顯示卡（Direct2D）直接畫到視窗時要關掉 WinForms 的雙緩衝，不然會被它蓋掉。</summary>
+        public void UseGpu(bool on)
+        {
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, !on);
+        }
     }
 
     class ViewerForm : Form, IMessageFilter
@@ -425,6 +440,10 @@ namespace RemoteControl
         Bitmap fb;
         Bitmap disp;                // 已縮放成視窗大小的畫面：只有變動的區域重新縮放，重畫時直接貼上
         Rectangle dirty;            // 要重畫的區域（視窗座標）
+        D2DView d2d;                // 用顯示卡縮放、顯示（不能用時為 null，改用 GDI+）
+        bool d2dFailed;
+        Rectangle fbDirty;          // 畫面（fb）裡還沒上傳到顯示卡的區域
+        long paintCount, paintMs;
         bool dirtyAll;
         int remoteW, remoteH;
 
@@ -457,7 +476,10 @@ namespace RemoteControl
             long n = Interlocked.Exchange(ref netFrames, 0), ms = Interlocked.Exchange(ref netDecodeMs, 0);
             long b = ch.BytesReceived, d = b - netBytes;
             netBytes = b;
-            return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 處理 {2} ms", d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0);
+            long pc = Interlocked.Exchange(ref paintCount, 0), pm = Interlocked.Exchange(ref paintMs, 0);
+            string mode = (videoOn ? "H.264" : "JPEG") + (d2d != null ? " + GPU 顯示" : " + CPU 顯示");
+            return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 解碼 {2} ms, 顯示 {3:0.0} 次/秒 {4} ms, {5}, 上限 {6} fps",
+                d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0, pc / secs, pc > 0 ? pm / pc : 0, mode, fpsLimit);
         }
 
         void MarkSlow(object s, EventArgs e)
@@ -468,6 +490,7 @@ namespace RemoteControl
 
         int quality;
         bool privacy, offOnExit, highQuality = ClientSettings.HighQuality;
+        int fpsLimit = ClientSettings.Fps;
         readonly ToolStripButton privacyBtn = new ToolStripButton();
         readonly ToolStripButton hqBtn = new ToolStripButton();
         readonly ToolStripButton matchBtn = new ToolStripButton();
@@ -500,6 +523,7 @@ namespace RemoteControl
         /// <summary>告訴被控端：遠端畫面在這裡顯示的區域有多大（勾了自動配合解析度時，被控端會改成最適合的解析度）。</summary>
         void SendViewSize(bool force)
         {
+            if (closing || IsDisposed) return;
             Size sz = view.ClientSize;
             if (WindowState == FormWindowState.Minimized || sz.Width < 200 || sz.Height < 150) return;
             if (!force && sz == sentViewSize) return;
@@ -518,7 +542,7 @@ namespace RemoteControl
 
         void SendSettings()
         {
-            Send(Msg.Build(Proto.Settings, delegate (BinaryWriter w) { w.Write(quality); w.Write(privacy); w.Write(offOnExit); w.Write(highQuality); }));
+            Send(Msg.Build(Proto.Settings, delegate (BinaryWriter w) { w.Write(quality); w.Write(privacy); w.Write(offOnExit); w.Write(highQuality); w.Write(fpsLimit); }));
         }
 
         void UpdateHqButton()
@@ -629,6 +653,19 @@ namespace RemoteControl
                 view.Focus();
             };
             bar.Items.Add(q);
+            ToolStripComboBox fpsBox = new ToolStripComboBox();
+            fpsBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            fpsBox.Items.AddRange(new object[] { L.T("上限 60 fps", "Max 60 fps"), L.T("上限 30 fps", "Max 30 fps") });
+            fpsBox.SelectedIndex = fpsLimit == 30 ? 1 : 0;
+            fpsBox.ToolTipText = L.T("每秒最多傳幾張畫面。網路或電腦比較慢時選 30，比較穩定。", "Most frames per second. Choose 30 on a slower network or PC for steadier playback.");
+            fpsBox.SelectedIndexChanged += delegate
+            {
+                fpsLimit = fpsBox.SelectedIndex == 1 ? 30 : 60;
+                ClientSettings.Fps = fpsLimit;
+                SendSettings();
+                view.Focus();
+            };
+            bar.Items.Add(fpsBox);
             UpdateHqButton();
             hqBtn.Click += delegate
             {
@@ -662,8 +699,8 @@ namespace RemoteControl
             bar.Items.Add(videoBtn);
             // 視窗大小變了（含全螢幕切換）：停下來 0.8 秒後才通知被控端，拖拉邊框時不會一直換解析度
             viewSizeTimer.Interval = 800;
-            viewSizeTimer.Tick += delegate { viewSizeTimer.Stop(); SendViewSize(false); };
-            view.Resize += delegate { viewSizeTimer.Stop(); viewSizeTimer.Start(); };
+            viewSizeTimer.Tick += delegate { viewSizeTimer.Stop(); if (!closing && !IsDisposed) SendViewSize(false); };
+            view.Resize += delegate { if (closing || IsDisposed) return; viewSizeTimer.Stop(); viewSizeTimer.Start(); };
             bar.Items.Add(new ToolStripSeparator());
             UpdatePrivacyButton();
             privacyBtn.Click += delegate
@@ -785,6 +822,9 @@ namespace RemoteControl
             FormClosed += delegate
             {
                 closing = true;
+                if (d2d != null) { try { d2d.Dispose(); } catch { } d2d = null; }
+                viewSizeTimer.Stop();
+                viewSizeTimer.Dispose();
                 if (netMon != null) netMon.Disconnected();
                 statTimer.Stop();
                 xferTimer.Stop();
@@ -1290,7 +1330,60 @@ namespace RemoteControl
             view.Focus();
         }
 
+        /// <summary>畫面（fb）的這一塊變了（在 fbLock 裡呼叫）。</summary>
+        void MarkFb(Rectangle r)
+        {
+            fbDirty = fbDirty.IsEmpty ? r : Rectangle.Union(fbDirty, r);
+        }
+
+        /// <summary>用顯示卡顯示：只上傳變動的區域，縮放和顯示都由顯示卡做。不能用時回傳 false。</summary>
+        bool PaintGpu()
+        {
+            if (d2dFailed) return false;
+            System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                lock (fbLock)
+                {
+                    Rectangle d = DestRect();
+                    if (fb == null || d.Width <= 0) return false;
+                    if (d2d == null) { d2d = new D2DView(); view.UseGpu(true); }
+                    if (disp != null) { disp.Dispose(); disp = null; }    // GDI+ 的縮放快取不用了
+                    Rectangle all = new Rectangle(0, 0, fb.Width, fb.Height);
+                    Rectangle up = d2d.NeedsFullUpload ? all : fbDirty;
+                    if (!up.IsEmpty)
+                    {
+                        BitmapData bd = fb.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+                        try { d2d.Upload(view.Handle, view.ClientSize, fb.Width, fb.Height, up, bd.Scan0, bd.Stride); }
+                        finally { fb.UnlockBits(bd); }
+                    }
+                    fbDirty = Rectangle.Empty;
+                    if (!d2d.Draw(view.Handle, view.ClientSize, d)) view.Invalidate();   // 顯示卡重設：下次整張重傳
+                }
+                Interlocked.Increment(ref paintCount);
+                Interlocked.Add(ref paintMs, sw.ElapsedMilliseconds);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                d2dFailed = true;
+                NetLog.Write("控制端 GPU 顯示無法使用，改用一般方式: " + ex.Message);
+                if (d2d != null) { try { d2d.Dispose(); } catch { } d2d = null; }
+                view.UseGpu(false);
+                return false;
+            }
+        }
+
         void OnViewPaint(object sender, PaintEventArgs e)
+        {
+            if (PaintGpu()) return;
+            System.Diagnostics.Stopwatch psw = System.Diagnostics.Stopwatch.StartNew();
+            OnViewPaintGdi(e);
+            Interlocked.Increment(ref paintCount);
+            Interlocked.Add(ref paintMs, psw.ElapsedMilliseconds);
+        }
+
+        void OnViewPaintGdi(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             lock (fbLock)
@@ -1478,6 +1571,7 @@ namespace RemoteControl
                                                 for (int i = 0; i < count; i++)
                                                     g.DrawImage(imgs[i], rs[i].X, rs[i].Y, rs[i].Width, rs[i].Height);
                                             }
+                                            for (int i = 0; i < count; i++) MarkFb(rs[i]);
                                             // 只重新縮放有變動的區域
                                             Rectangle d = DestRect();
                                             if (disp != null && disp.Width == d.Width && disp.Height == d.Height)
@@ -1521,6 +1615,7 @@ namespace RemoteControl
                                             finally { fb.UnlockBits(bd); }
                                             if (got)
                                             {
+                                                MarkFb(new Rectangle(0, 0, w, h));
                                                 Rectangle d = DestRect();
                                                 if (disp != null && disp.Width == d.Width && disp.Height == d.Height)
                                                 {
