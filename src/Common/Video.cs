@@ -105,6 +105,7 @@ namespace RemoteControl
         public static readonly Guid CODECAPI_AVEncVideoForceKeyFrame = new Guid("398c1b98-8353-475a-9ef2-8f265d260345");
         public static readonly Guid CODECAPI_AVEncVideoEncodeQP = new Guid("2cb5696b-23fb-4ce1-a0f9-ef5b90fd55ca");
         public static readonly Guid CODECAPI_AVEncVideoMinQP = new Guid("0ee22c6a-a37c-4568-b5f1-9d4c2b3ab886");
+        public static readonly Guid CODECAPI_AVEncVideoMaxQP = new Guid("3daf6f66-a6a7-45e0-a8e5-f2743f46a3a2");
         public static readonly Guid IID_IMFTransform = new Guid("BF94C121-5B05-4E6F-8000-BA598961414D");
         public static readonly Guid IID_ICodecAPI = new Guid("901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
         public static readonly Guid IID_IMFMediaEventGenerator = new Guid("2CD0BD52-BCD5-4B89-B62C-EADC0C031E7D");
@@ -276,11 +277,17 @@ namespace RemoteControl
         int needInput;
         public readonly int Fps;
         // 位元率控制：0 = CBR、2 = 不受限 VBR、3 = 固定品質（Quality 0-100）
-        public static int RateMode = 2, Quality = -1, Qp = -1, MinQp = -1;
+        public static int RateMode = 2, Quality = -1, Qp = -1, MinQp = -1, MaxQp = -1;
 
-        public H264Encoder(int w, int h, int kbps, int fps)
+        public bool MaxQpOk;
+        /// <summary>接近無損：限制最大量化參數，細節不會被壓掉（流量會變大）。</summary>
+        public readonly bool NearLossless;
+
+        public H264Encoder(int w, int h, int kbps, int fps) : this(w, h, kbps, fps, false) { }
+
+        public H264Encoder(int w, int h, int kbps, int fps, bool nearLossless)
         {
-            Width = w; Height = h; Fps = fps;
+            Width = w; Height = h; Fps = fps; NearLossless = nearLossless;
             MF.Startup();
             MF.MFT_REGISTER_TYPE_INFO inT = new MF.MFT_REGISTER_TYPE_INFO { guidMajorType = MF.MFMediaType_Video, guidSubtype = MF.MFVideoFormat_NV12 };
             MF.MFT_REGISTER_TYPE_INFO outT = new MF.MFT_REGISTER_TYPE_INFO { guidMajorType = MF.MFMediaType_Video, guidSubtype = MF.MFVideoFormat_H264 };
@@ -338,6 +345,8 @@ namespace RemoteControl
             if (Quality >= 0) MF.CodecSet(codec, MF.CODECAPI_AVEncCommonQuality, (uint)Quality, false);
             if (Qp >= 0) { MF.CodecSet(codec, MF.CODECAPI_AVEncVideoEncodeQP, (uint)Qp, false); }
             if (MinQp >= 0) MF.CodecSet(codec, MF.CODECAPI_AVEncVideoMinQP, (uint)MinQp, false);
+            int maxQp = MaxQp >= 0 ? MaxQp : NearLossless ? 20 : -1;
+            if (maxQp >= 0) MaxQpOk = MF.CodecSet(codec, MF.CODECAPI_AVEncVideoMaxQP, (uint)maxQp, false);
             MF.CodecSet(codec, MF.CODECAPI_AVEncMPVGOPSize, 0xFFFFFFFF, false);
 
             IntPtr outType = MF.VideoType(MF.MFVideoFormat_H264, w, h, Fps);

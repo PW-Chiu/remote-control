@@ -23,6 +23,7 @@ namespace RemoteControl
         [StructLayout(LayoutKind.Sequential)] struct SIZE_U { public uint w, h; }
         [StructLayout(LayoutKind.Sequential)] struct COLOR_F { public float r, g, b, a; }
 
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void DrawBitmap1Fn(IntPtr self, IntPtr bmp, ref RECT_F dst, float opacity, int interp, IntPtr srcRect, IntPtr perspective);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CreateHwndRtFn(IntPtr self, ref RT_PROPS rt, ref HWND_PROPS hw, out IntPtr target);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CreateBitmapFn(IntPtr self, SIZE_U size, IntPtr src, uint pitch, ref BMP_PROPS props, out IntPtr bmp);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CopyFromMemoryFn(IntPtr self, ref RECT_U dst, IntPtr src, uint pitch);
@@ -36,13 +37,19 @@ namespace RemoteControl
         const int F_CreateHwndRenderTarget = 14;
         const int RT_CreateBitmap = 4, RT_DrawBitmap = 26, RT_Clear = 47, RT_BeginDraw = 48, RT_EndDraw = 49, HRT_Resize = 58;
         const int BMP_CopyFromMemory = 10;
+        const int DC_DrawBitmap = 85;           // ID2D1DeviceContext::DrawBitmap（可用高品質放大）
+        const int INTERP_HIGH_QUALITY_CUBIC = 5;
+        static Guid IID_ID2D1DeviceContext = new Guid("e8f7fe7a-191c-466d-ad95-975678bda998");
         const int D2DERR_RECREATE_TARGET = unchecked((int)0x8899000C);
         const uint DXGI_FORMAT_B8G8R8A8_UNORM = 87, ALPHA_IGNORE = 3;
 
         [DllImport("d2d1.dll")] static extern int D2D1CreateFactory(int type, ref Guid iid, IntPtr options, out IntPtr factory);
         static Guid IID_ID2D1Factory = new Guid("06152247-6f50-465a-9245-118bfd3b6007");
 
-        IntPtr factory, target, bitmap;
+        IntPtr factory, target, bitmap, dc;
+
+        /// <summary>放大時用高品質（三次）演算法，比一般的雙線性清楚</summary>
+        public bool HighQualityScaling { get { return dc != IntPtr.Zero; } }
         IntPtr hwnd;
         Size targetSize, bitmapSize;
 
@@ -72,6 +79,8 @@ namespace RemoteControl
             HWND_PROPS hp = new HWND_PROPS { hwnd = hw, w = (uint)size.Width, h = (uint)size.Height, present = 2 };   // 立即顯示，不等螢幕更新（不卡住 UI）
             int hr = Call<CreateHwndRtFn>(factory, F_CreateHwndRenderTarget)(factory, ref rt, ref hp, out target);
             if (hr < 0) throw new Exception("CreateHwndRenderTarget 0x" + hr.ToString("X8"));
+            IntPtr d;
+            if (Marshal.QueryInterface(target, ref IID_ID2D1DeviceContext, out d) >= 0) dc = d;   // Windows 8 以後才有
             hwnd = hw;
             targetSize = size;
         }
@@ -108,7 +117,10 @@ namespace RemoteControl
             {
                 RECT_F d = new RECT_F { l = dest.Left, t = dest.Top, r = dest.Right, b = dest.Bottom };
                 bool oneToOne = dest.Width == bitmapSize.Width && dest.Height == bitmapSize.Height;
-                Call<DrawBitmapFn>(target, RT_DrawBitmap)(target, bitmap, ref d, 1f, oneToOne ? 0 : 1, IntPtr.Zero);
+                if (!oneToOne && dc != IntPtr.Zero)
+                    Call<DrawBitmap1Fn>(dc, DC_DrawBitmap)(dc, bitmap, ref d, 1f, INTERP_HIGH_QUALITY_CUBIC, IntPtr.Zero, IntPtr.Zero);
+                else
+                    Call<DrawBitmapFn>(target, RT_DrawBitmap)(target, bitmap, ref d, 1f, oneToOne ? 0 : 1, IntPtr.Zero);
             }
             int hr = Call<EndDrawFn>(target, RT_EndDraw)(target, IntPtr.Zero, IntPtr.Zero);
             if (hr == D2DERR_RECREATE_TARGET) { DropTarget(); return false; }
@@ -119,6 +131,7 @@ namespace RemoteControl
         void DropTarget()
         {
             Release(ref bitmap);
+            Release(ref dc);
             Release(ref target);
             hwnd = IntPtr.Zero;
         }

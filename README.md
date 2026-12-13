@@ -287,10 +287,10 @@ On the iPad web client, tap "**Linux (SSH)**" on the sign-in screen or in the �
 ## Performance
 - **GPU streaming (Windows client toolbar, on by default)**: the host compresses the screen into H.264 video on the GPU's hardware encoder (NVIDIA NVENC, Intel Quick Sync, AMD), giving sharper text, smoother scrolling and less data; the client decodes it with the decoder built into Windows. Without a hardware encoder, or with an older client, the normal way is used. On laptops whose screen is wired to the integrated GPU, the integrated GPU's encoder is used.
 - **Match resolution (Windows client toolbar, on by default)**: while connected, the host's screen temporarily switches to the resolution that best fits the client window (e.g. 2560×1600 → 1920×1080), so nothing is shrunk and text is sharpest; it switches back when you disconnect. Not used when the host has several monitors.
-- **GPU display**: the Windows client scales and shows the picture with Direct2D on the GPU and uploads only the changed areas, so the CPU does no scaling; it falls back to the normal way when unsupported.
+- **GPU display**: the Windows client scales (high-quality cubic) and shows the picture with Direct2D on the GPU and uploads only the changed areas, so the CPU does no scaling; it falls back to the normal way when unsupported.
 - **Max 30 / 60 fps** (client toolbar): choose 30 on a slower network or PC for steadier playback; GPU streaming uses the same rate.
 - `network.log` records decode and display time and display rate; `host.log` records the encoder used and the fps limit.
-- **High quality mode** (client toolbar or iPad menu): in the normal way, no blurry first pass, quality at least 90, and no lower resolution on slow networks.
+- **High quality mode** (client toolbar or iPad menu): GPU streaming becomes near lossless (about 30-100 Mbps at 1080p; best on the same local network); in the normal way, no blurry first pass, quality at least 90, and no lower resolution on slow networks.
 - Screen capture uses DXGI Desktop Duplication, so an unchanged screen costs almost no CPU; GDI is used as a fallback.
 - Large changes are sent at lower quality first, then refined about 0.15 s after things stop moving.
 - The client draws the mouse pointer itself, so pointer movement does not wait for screen updates.

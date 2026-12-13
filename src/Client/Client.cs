@@ -489,7 +489,7 @@ namespace RemoteControl
             long b = ch.BytesReceived, d = b - netBytes;
             netBytes = b;
             long pc = Interlocked.Exchange(ref paintCount, 0), pm = Interlocked.Exchange(ref paintMs, 0);
-            string mode = (videoOn ? "H.264" : "JPEG") + (d2d != null ? " + GPU 顯示" : " + CPU 顯示");
+            string mode = (videoOn ? "H.264" : "JPEG") + (d2d != null ? (d2d.HighQualityScaling ? " + GPU 顯示（高品質放大）" : " + GPU 顯示") : " + CPU 顯示") + (highQuality ? "，高畫質" : "");
             return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 解碼 {2} ms, 顯示 {3:0.0} 次/秒 {4} ms, {5}, 上限 {6} fps",
                 d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0, pc / secs, pc > 0 ? pm / pc : 0, mode, fpsLimit);
         }
@@ -561,8 +561,8 @@ namespace RemoteControl
         {
             hqBtn.Checked = highQuality;
             hqBtn.Text = highQuality ? L.T("☑ 高畫質模式", "☑ High quality mode") : L.T("☐ 高畫質模式", "☐ High quality mode");
-            hqBtn.ToolTipText = L.T("勾選後：移動中的畫面也是清晰的、網路慢也不降解析度。流量會變大，網路不好時請取消勾選。",
-                "When on: moving content stays sharp and resolution is never lowered on slow networks. Uses more bandwidth; turn it off on a poor network.");
+            hqBtn.ToolTipText = L.T("勾選後：顯示卡串流改成接近無損（1080p 約 30～100 Mbps，建議只在同一個區網用）；一般方式下移動中的畫面也是清晰的、網路慢也不降解析度。網路不好時請取消勾選。",
+                "When on: GPU streaming becomes near lossless (about 30-100 Mbps at 1080p; best on the same local network); in the normal way moving content stays sharp and resolution is never lowered. Turn it off on a poor network.");
         }
 
         // ---- 麥克風：把這台的麥克風聲音即時送到遠端（遠端需安裝 VB-Audio Virtual Cable） ----

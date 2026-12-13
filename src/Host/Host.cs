@@ -587,13 +587,16 @@ namespace RemoteControl
         {
             try
             {
-                if (enc == null || enc.Width != W || enc.Height != H || enc.Fps != fpsLimit)
+                bool nl = highQuality;
+                if (enc == null || enc.Width != W || enc.Height != H || enc.Fps != fpsLimit || enc.NearLossless != nl)
                 {
                     DisposeEncoder();
                     if ((W & 1) != 0 || (H & 1) != 0) throw new Exception(L.T("解析度不是偶數：", "Resolution is not even: ") + W + "x" + H);
                     Stopwatch ot = Stopwatch.StartNew();
-                    enc = new H264Encoder(W, H, VideoKbps(W, H), fpsLimit);
-                    Log.Write("顯示卡串流：" + enc.Name + "，" + W + "x" + H + "，上限 " + fpsLimit + " fps（開啟 " + ot.ElapsedMilliseconds + " ms）");
+                    // 高畫質模式：接近無損（1080p 平均約 60 Mbps，有顆粒的影片會用到更多；區網才建議）
+                    int kbps = nl ? Math.Min(150000, VideoKbps(W, H) * 3) : VideoKbps(W, H);
+                    enc = new H264Encoder(W, H, kbps, fpsLimit, nl);
+                    Log.Write("顯示卡串流：" + enc.Name + "，" + W + "x" + H + "，上限 " + fpsLimit + " fps，" + (nl ? "接近無損 " + kbps / 1000 + " Mbps" + (enc.MaxQpOk ? "" : "（不支援品質下限）") : kbps / 1000 + " Mbps") + "（開啟 " + ot.ElapsedMilliseconds + " ms）");
                     SendVideoStatus(true, enc.Name);
                 }
                 else if (full) enc.ForceKeyFrame();
