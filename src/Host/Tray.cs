@@ -137,6 +137,7 @@ namespace RemoteControl
             if (MessageBox.Show(L.T("結束後就無法從遠端連到這台電腦，\r\n直到下次登入 Windows（或手動打開 RCHost.exe）。\r\n\r\n確定要結束嗎？", "After exiting, this PC cannot be reached remotely\r\nuntil you sign in to Windows again (or start RCHost.exe manually).\r\n\r\nExit anyway?"),
                     "Remote Control", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             server.StopListening();
+            DisplayMode.Restore("結束被控端");
             PrivacyOverlay.Hide();
             icon.Visible = false;
             Environment.Exit(0);

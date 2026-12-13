@@ -101,6 +101,33 @@ namespace RemoteControl
             try { File.WriteAllLines(PathName, new string[] { addr, qualityIndex.ToString(), privacy ? "1" : "0", offOnExit ? "1" : "0" }); } catch { }
         }
 
+        static string HqPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "high-quality.txt"); } }
+
+        /// <summary>高畫質模式（記住上次的選擇）</summary>
+        public static bool HighQuality
+        {
+            get { try { return File.Exists(HqPath) && File.ReadAllText(HqPath).Trim() == "1"; } catch { return false; } }
+            set { try { File.WriteAllText(HqPath, value ? "1" : "0"); } catch { } }
+        }
+
+        static string VideoPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "gpu-stream.txt"); } }
+
+        /// <summary>顯示卡串流（H.264；記住上次的選擇；預設開）</summary>
+        public static bool GpuStream
+        {
+            get { try { return !File.Exists(VideoPath) || File.ReadAllText(VideoPath).Trim() != "0"; } catch { return true; } }
+            set { try { File.WriteAllText(VideoPath, value ? "1" : "0"); } catch { } }
+        }
+
+        static string MatchPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "match-resolution.txt"); } }
+
+        /// <summary>自動配合解析度（記住上次的選擇；預設開）</summary>
+        public static bool MatchResolution
+        {
+            get { try { return !File.Exists(MatchPath) || File.ReadAllText(MatchPath).Trim() != "0"; } catch { return true; } }
+            set { try { File.WriteAllText(MatchPath, value ? "1" : "0"); } catch { } }
+        }
+
         static string HostsPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "hosts.txt"); } }
 
         /// <summary>常用電腦清單（名稱 + IP[:埠]），一行一台：名稱&lt;Tab&gt;地址</summary>
@@ -440,12 +467,66 @@ namespace RemoteControl
         }
 
         int quality;
-        bool privacy, offOnExit;
+        bool privacy, offOnExit, highQuality = ClientSettings.HighQuality;
         readonly ToolStripButton privacyBtn = new ToolStripButton();
+        readonly ToolStripButton hqBtn = new ToolStripButton();
+        readonly ToolStripButton matchBtn = new ToolStripButton();
+        readonly ToolStripButton videoBtn = new ToolStripButton();
+        bool videoWanted = ClientSettings.GpuStream, canVideo, videoOn;
+        string videoInfo = "";
+        H264Decoder decoder;    // 只在接收執行緒使用
+
+        void SendVideoMode()
+        {
+            bool want = videoWanted && canVideo;
+            Send(Msg.Build(Proto.VideoMode, delegate (BinaryWriter w) { w.Write(want); }));
+        }
+
+        void UpdateVideoButton()
+        {
+            bool shown = videoWanted && canVideo;
+            videoBtn.Checked = shown;
+            videoBtn.Enabled = canVideo;
+            videoBtn.Text = (shown ? "☑ " : "☐ ") + L.T("顯示卡串流", "GPU streaming") + (shown && videoOn ? L.T("（使用中）", " (on)") : "");
+            videoBtn.ToolTipText = !canVideo ? L.T("這台電腦無法解 H.264：", "This PC can't decode H.264: ") + videoInfo
+                : shown && videoOn ? L.T("遠端用顯示卡壓縮畫面：", "The remote PC compresses the screen on its GPU: ") + videoInfo
+                : shown && videoInfo.Length > 0 ? L.T("遠端無法使用，已改用一般方式：", "Not available on the remote PC, using the normal way: ") + videoInfo
+                : L.T("勾選後：遠端用顯示卡（NVIDIA / Intel / AMD）把畫面壓成影片，文字更清楚、捲動更順、流量更少。", "When on: the remote PC compresses the screen into video on its GPU (NVIDIA / Intel / AMD): sharper text, smoother scrolling, less data.");
+        }
+        bool matchRes = ClientSettings.MatchResolution;
+        readonly System.Windows.Forms.Timer viewSizeTimer = new System.Windows.Forms.Timer();
+        Size sentViewSize;
+
+        /// <summary>告訴被控端：遠端畫面在這裡顯示的區域有多大（勾了自動配合解析度時，被控端會改成最適合的解析度）。</summary>
+        void SendViewSize(bool force)
+        {
+            Size sz = view.ClientSize;
+            if (WindowState == FormWindowState.Minimized || sz.Width < 200 || sz.Height < 150) return;
+            if (!force && sz == sentViewSize) return;
+            sentViewSize = sz;
+            bool en = matchRes;
+            Send(Msg.Build(Proto.ViewSize, delegate (BinaryWriter w) { w.Write(en); w.Write(sz.Width); w.Write(sz.Height); }));
+        }
+
+        void UpdateMatchButton()
+        {
+            matchBtn.Checked = matchRes;
+            matchBtn.Text = matchRes ? L.T("☑ 自動配合解析度", "☑ Match resolution") : L.T("☐ 自動配合解析度", "☐ Match resolution");
+            matchBtn.ToolTipText = L.T("勾選後：連線期間把遠端螢幕改成最適合這個視窗的解析度（文字不必縮小、最清楚），斷線後自動改回。",
+                "When on: while connected, the remote screen switches to the resolution that best fits this window (no shrinking, sharpest text) and switches back when you disconnect.");
+        }
 
         void SendSettings()
         {
-            Send(Msg.Build(Proto.Settings, delegate (BinaryWriter w) { w.Write(quality); w.Write(privacy); w.Write(offOnExit); }));
+            Send(Msg.Build(Proto.Settings, delegate (BinaryWriter w) { w.Write(quality); w.Write(privacy); w.Write(offOnExit); w.Write(highQuality); }));
+        }
+
+        void UpdateHqButton()
+        {
+            hqBtn.Checked = highQuality;
+            hqBtn.Text = highQuality ? L.T("☑ 高畫質模式", "☑ High quality mode") : L.T("☐ 高畫質模式", "☐ High quality mode");
+            hqBtn.ToolTipText = L.T("勾選後：移動中的畫面也是清晰的、網路慢也不降解析度。流量會變大，網路不好時請取消勾選。",
+                "When on: moving content stays sharp and resolution is never lowered on slow networks. Uses more bandwidth; turn it off on a poor network.");
         }
 
         // ---- 麥克風：把這台的麥克風聲音即時送到遠端（遠端需安裝 VB-Audio Virtual Cable） ----
@@ -548,6 +629,41 @@ namespace RemoteControl
                 view.Focus();
             };
             bar.Items.Add(q);
+            UpdateHqButton();
+            hqBtn.Click += delegate
+            {
+                highQuality = !highQuality;
+                ClientSettings.HighQuality = highQuality;
+                UpdateHqButton();
+                SendSettings();
+                view.Focus();
+            };
+            bar.Items.Add(hqBtn);
+            UpdateMatchButton();
+            matchBtn.Click += delegate
+            {
+                matchRes = !matchRes;
+                ClientSettings.MatchResolution = matchRes;
+                UpdateMatchButton();
+                SendViewSize(true);
+                view.Focus();
+            };
+            bar.Items.Add(matchBtn);
+            UpdateVideoButton();
+            videoBtn.Click += delegate
+            {
+                videoWanted = !videoWanted;
+                ClientSettings.GpuStream = videoWanted;
+                videoInfo = "";
+                UpdateVideoButton();
+                SendVideoMode();
+                view.Focus();
+            };
+            bar.Items.Add(videoBtn);
+            // 視窗大小變了（含全螢幕切換）：停下來 0.8 秒後才通知被控端，拖拉邊框時不會一直換解析度
+            viewSizeTimer.Interval = 800;
+            viewSizeTimer.Tick += delegate { viewSizeTimer.Stop(); SendViewSize(false); };
+            view.Resize += delegate { viewSizeTimer.Stop(); viewSizeTimer.Start(); };
             bar.Items.Add(new ToolStripSeparator());
             UpdatePrivacyButton();
             privacyBtn.Click += delegate
@@ -655,6 +771,7 @@ namespace RemoteControl
                 ks.IsBackground = true;
                 ks.Start();
                 SendSettings();
+                SendViewSize(true);
                 Thread rx = new Thread(ReceiveLoop);
                 rx.IsBackground = true;
                 rx.Start();
@@ -1277,6 +1394,17 @@ namespace RemoteControl
 
         void ReceiveLoop()
         {
+            try { ReceiveLoopInner(); }
+            finally { if (decoder != null) { try { decoder.Dispose(); } catch { } decoder = null; } }
+        }
+
+        void ReceiveLoopInner()
+        {
+            // H.264 解碼器在這條執行緒建立與使用
+            try { decoder = new H264Decoder(); canVideo = true; }
+            catch (Exception ex) { canVideo = false; videoInfo = ex.Message; }
+            try { BeginInvoke((MethodInvoker)UpdateVideoButton); } catch { }
+            SendVideoMode();
             try
             {
                 while (!closing)
@@ -1372,6 +1500,55 @@ namespace RemoteControl
                                     RequestRepaint(changed);
                                 }
                                 ch.Send(new byte[] { Proto.Ack });
+                                break;
+                            }
+                        case Proto.Video:
+                            {
+                                int w = r.ReadInt32(), h = r.ReadInt32();
+                                byte[] data = r.ReadBytes(r.ReadInt32());
+                                System.Diagnostics.Stopwatch dt = System.Diagnostics.Stopwatch.StartNew();
+                                Rectangle changed = Rectangle.Empty;
+                                bool got = false;
+                                if (decoder != null)
+                                {
+                                    lock (fbLock)
+                                    {
+                                        if (fb != null && fb.Width == w && fb.Height == h)
+                                        {
+                                            BitmapData bd = fb.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                                            try { got = decoder.Decode(data, w, h, bd.Scan0, bd.Stride); }
+                                            catch (Exception ex) { NetLog.Write("H.264 解碼失敗: " + ex.Message); }
+                                            finally { fb.UnlockBits(bd); }
+                                            if (got)
+                                            {
+                                                Rectangle d = DestRect();
+                                                if (disp != null && disp.Width == d.Width && disp.Height == d.Height)
+                                                {
+                                                    using (Graphics dg = Graphics.FromImage(disp)) changed = ScaleInto(dg, new Rectangle(0, 0, w, h));
+                                                    changed.Offset(d.Location);
+                                                }
+                                                else changed = new Rectangle(0, 0, int.MaxValue / 2, int.MaxValue / 2);
+                                            }
+                                        }
+                                    }
+                                }
+                                if (got)
+                                {
+                                    Interlocked.Increment(ref frames);
+                                    Interlocked.Increment(ref netFrames);
+                                    Interlocked.Add(ref netDecodeMs, dt.ElapsedMilliseconds);
+                                    RequestRepaint(changed);
+                                }
+                                ch.Send(new byte[] { Proto.Ack });
+                                break;
+                            }
+                        case Proto.VideoStatus:
+                            {
+                                bool on = r.ReadBoolean();
+                                string text = r.ReadString();
+                                videoOn = on;
+                                if (on || text.Length > 0) videoInfo = text;
+                                try { BeginInvoke((MethodInvoker)UpdateVideoButton); } catch { }
                                 break;
                             }
                         case Proto.CursorShape:

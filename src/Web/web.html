@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
@@ -197,6 +197,7 @@
     <div class="seg" id="modeSeg"><button data-m="pad" data-en="Trackpad">觸控板</button><button data-m="direct" data-en="Direct">直接點</button></div></div>
   <div class="row"><span data-en="Quality">畫質</span>
     <select id="quality"><option value="35" data-en="Smooth">流暢</option><option value="55" data-en="Normal">一般</option><option value="75" data-en="Sharp">清晰</option><option value="90" data-en="Sharpest">最清晰</option></select></div>
+  <div class="row"><span data-en="High quality mode">高畫質模式</span><input type="checkbox" id="hq" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="row"><span data-en="Privacy mode">隱私模式</span><input type="checkbox" id="privacy2" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="btns">
     <button id="fit" data-en="Reset zoom">還原縮放</button>
@@ -258,7 +259,7 @@ function applyLang() {
 function toggleLang() { lang = lang === 'en' ? 'zh' : 'en'; store.set('lang', lang); applyLang(); }
 var prefs = {
   mode: store.get('mode', 'pad'), quality: store.get('quality', 55),
-  privacy: store.get('privacy', true), offOnExit: store.get('offOnExit', true)
+  privacy: store.get('privacy', true), offOnExit: store.get('offOnExit', true), hq: store.get('hq', false)
 };
 
 var ws = null, W = 0, H = 0, ctx = null, chain = Promise.resolve(), wantClose = false;
@@ -383,6 +384,7 @@ function startSession() {
   $('wait').style.display = 'flex';
   $('privacy2').checked = prefs.privacy;
   $('quality').value = String(prefs.quality);
+  $('hq').checked = prefs.hq;
   setMode(prefs.mode);
   W = H = 0; view.zoomed = false; hostCur.known = false; rcur.width = 0;
   sendSettings();
@@ -413,7 +415,7 @@ function send(type, build) {
 }
 
 function sendSettings() {
-  send(P.Settings, function (w) { w.i32(prefs.quality); w.bool(prefs.privacy); w.bool(prefs.offOnExit); });
+  send(P.Settings, function (w) { w.i32(prefs.quality); w.bool(prefs.privacy); w.bool(prefs.offOnExit); w.bool(prefs.hq); });
 }
 
 function reader(buf) {
@@ -782,6 +784,9 @@ $('fab').addEventListener('click', function () {
 stage.addEventListener('touchstart', function () { $('menu').style.display = 'none'; }, { passive: true });
 $('quality').addEventListener('change', function () {
   prefs.quality = parseInt($('quality').value, 10); store.set('quality', prefs.quality); sendSettings();
+});
+$('hq').addEventListener('change', function () {
+  prefs.hq = $('hq').checked; store.set('hq', prefs.hq); sendSettings();
 });
 $('privacy2').addEventListener('change', function () {
   prefs.privacy = $('privacy2').checked; store.set('privacy', prefs.privacy); $('privacy').checked = prefs.privacy; sendSettings();

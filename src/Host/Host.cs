@@ -68,6 +68,7 @@ namespace RemoteControl
             Gamma.FixIfDark();
             Gamma.StartWatchdog();
             DefaultMic.RestoreAfterCrash();
+            DisplayMode.RestoreAfterCrash();
 
             HostConfig cfg;
             try { cfg = HostConfig.Load(ConfigPath); }
@@ -108,6 +109,7 @@ namespace RemoteControl
         public static void Restart(HostServer server)
         {
             server.StopListening();
+            DisplayMode.Restore("被控端重新啟動");
             PrivacyOverlay.Hide();
             try { Single.ReleaseMutex(); } catch { }
             Process.Start(Application.ExecutablePath);
@@ -407,6 +409,7 @@ namespace RemoteControl
                 NetLog.Write("===== 連線結束: " + ip + " =====");
                 if (idle)
                 {
+                    DisplayMode.Restore("連線結束");
                     // 沒有其他連線了：進入黑屏待命（看起來像關螢幕，但不會觸發待機斷線），
                     // 或拿掉遮罩恢復正常畫面
                     if (s.OffOnExit && !s.StoppedLocally && !stopping) PrivacyOverlay.EnterStandbyBlack();
@@ -439,6 +442,14 @@ namespace RemoteControl
         int[] cur, prev;            // 送出解析度：cur = 最新畫面，prev = 控制端目前看到的畫面（div=1 時 cur 就是 full）
         volatile int div = 1;       // 1 = 原解析度；2 = 長寬各一半（網路慢時）
         volatile int wantDiv = 1;
+        // 高畫質模式（控制端勾選）：不先送模糊的過渡畫面、畫質至少 90、網路慢也不降解析度
+        volatile bool highQuality;
+        // 顯示卡串流（H.264）：控制端要求、而且這台有硬體編碼器時才用
+        volatile bool videoWanted;
+        bool videoFailed;
+        H264Encoder enc;
+        int refreshLeft;
+        long lastVideoMs;
         int outW, outH;
 
         // 網路速度估計：每張畫面送出到控制端回 Ack 的時間
@@ -508,6 +519,7 @@ namespace RemoteControl
                 running = false;
                 ch.Dispose();
                 if (dx != null) { dx.Dispose(); dx = null; }
+                DisposeEncoder();
                 if (bmp != null) bmp.Dispose();
                 bmp = null; cur = null; prev = null; fullBuf = null;
                 Finished.Set();
@@ -541,6 +553,89 @@ namespace RemoteControl
                     }
                 }
                 if (sw.ElapsedMilliseconds - statStart >= 10000) LogStats(sw.ElapsedMilliseconds);
+            }
+        }
+
+        // ---------- 顯示卡串流（H.264） ----------
+
+        static int VideoKbps(int w, int h)
+        {
+            // 1080p 約 20 Mbps 上限（畫面靜止時實際只用很少）
+            long k = (long)w * h * 20000 / (1920 * 1080);
+            return (int)Math.Max(8000, Math.Min(40000, k));
+        }
+
+        void DisposeEncoder()
+        {
+            if (enc != null) { try { enc.Dispose(); } catch { } enc = null; }
+        }
+
+        void SendVideoStatus(bool on, string text)
+        {
+            try { ch.Send(Msg.Build(Proto.VideoStatus, delegate (BinaryWriter w) { w.Write(on); w.Write(text ?? ""); })); } catch { }
+        }
+
+        /// <summary>畫面有變動（或要求整張）：整張壓成 H.264 送出。</summary>
+        byte[] VideoFrame(long now, bool full, int W, int H)
+        {
+            try
+            {
+                if (enc == null || enc.Width != W || enc.Height != H)
+                {
+                    DisposeEncoder();
+                    if ((W & 1) != 0 || (H & 1) != 0) throw new Exception(L.T("解析度不是偶數：", "Resolution is not even: ") + W + "x" + H);
+                    Stopwatch ot = Stopwatch.StartNew();
+                    enc = new H264Encoder(W, H, VideoKbps(W, H));
+                    Log.Write("顯示卡串流：" + enc.Name + "，" + W + "x" + H + "（開啟 " + ot.ElapsedMilliseconds + " ms）");
+                    SendVideoStatus(true, enc.Name);
+                }
+                else if (full) enc.ForceKeyFrame();
+                refreshLeft = 24;    // 停下來後再多送幾張，讓畫質補到最清楚
+                return EncodeVideo(now, W, H);
+            }
+            catch (Exception ex)
+            {
+                videoFailed = true;
+                DisposeEncoder();
+                Log.Write("顯示卡串流無法使用，改用一般方式: " + ex.Message);
+                SendVideoStatus(false, ex.Message);
+                forceFull = true;
+                return null;
+            }
+        }
+
+        /// <summary>畫面沒變：剛停下來的話再送幾張同樣的畫面，編碼器會把細節補得更清楚。</summary>
+        byte[] VideoRefresh(long now, int W, int H)
+        {
+            if (enc == null || refreshLeft <= 0 || now - lastVideoMs < 40) return null;
+            refreshLeft--;
+            try { return EncodeVideo(now, W, H); }
+            catch (Exception ex)
+            {
+                videoFailed = true; DisposeEncoder();
+                Log.Write("顯示卡串流無法使用，改用一般方式: " + ex.Message);
+                SendVideoStatus(false, ex.Message);
+                forceFull = true;
+                return null;
+            }
+        }
+
+        byte[] EncodeVideo(long now, int W, int H)
+        {
+            Stopwatch et = Stopwatch.StartNew();
+            byte[] data = enc.Encode(cur);
+            statEncMs += et.ElapsedMilliseconds;
+            lastVideoMs = now;
+            if (data == null) return null;
+            using (MemoryStream ms = new MemoryStream(data.Length + 16))
+            using (BinaryWriter w = new BinaryWriter(ms))
+            {
+                w.Write(Proto.Video);
+                w.Write(W); w.Write(H); w.Write(data.Length); w.Write(data);
+                w.Flush();
+                statFrames++;
+                statBytes += ms.Length;
+                return ms.ToArray();
             }
         }
 
@@ -612,7 +707,7 @@ namespace RemoteControl
                     wantDiv = 1; lastSwitchMs = now; bwSamples = 0;
                     Log.Write("區網連線（來回 " + (int)rttMin + " ms），恢復原解析度");
                 }
-                else if (wantDiv == 1 && !nearby && bwSamples >= 2 && bwEst < 1.5 * 1024 * 1024 && screen.Width >= 1600)
+                else if (wantDiv == 1 && !highQuality && !videoWanted && !nearby && bwSamples >= 2 && bwEst < 1.5 * 1024 * 1024 && screen.Width >= 1600)
                 {
                     wantDiv = 2; lastSwitchMs = now; bwSamples = 0;
                     Log.Write("網路較慢（估計 " + (int)(bwEst / 1024) + " KB/秒），改送一半解析度");
@@ -774,6 +869,9 @@ namespace RemoteControl
             if (now - lastBig >= 150)
                 for (int i = 0; i < bands; i++) if (!lowQ[i].IsEmpty) { blurry = true; break; }
             bool refine = !changed && !full;
+            bool video = videoWanted && !videoFailed;
+            if (!video && enc != null) DisposeEncoder();
+            if (video && refine) return VideoRefresh(now, W, H);
             if (refine && !blurry) return null;
 
             List<Rectangle> rects = new List<Rectangle>();
@@ -830,9 +928,12 @@ namespace RemoteControl
                 }
             }
 
+            if (video) return VideoFrame(now, full, W, H);
+
             // 大範圍變動（捲動、拖視窗）時先用低畫質，靜止後再補清晰版
-            int q = quality;
-            bool moving = !full && !refine && bigStreak && area * 4 > (long)W * H && quality > 35;
+            bool hqMode = highQuality;
+            int q = hqMode ? Math.Max(quality, 90) : quality;
+            bool moving = !hqMode && !full && !refine && bigStreak && area * 4 > (long)W * H && quality > 35;
             int lowQuality = Math.Max(25, quality * 55 / 100);
             if (refine)
             {
@@ -1009,6 +1110,14 @@ namespace RemoteControl
                                 quality = Math.Max(10, Math.Min(95, r.ReadInt32()));
                                 bool privacy = r.ReadBoolean();
                                 OffOnExit = r.ReadBoolean();
+                                // 舊版控制端沒有這個欄位
+                                bool hq = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
+                                if (hq != highQuality)
+                                {
+                                    highQuality = hq;
+                                    Log.Write(hq ? "高畫質模式：開" : "高畫質模式：關");
+                                    if (hq) lock (bwLock) { wantDiv = 1; lastSwitchMs = clock.ElapsedMilliseconds; bwSamples = 0; }
+                                }
                                 forceFull = true;
                                 if (privacy != PrivacyOverlay.IsOn)
                                 {
@@ -1019,6 +1128,26 @@ namespace RemoteControl
                                     string msg = err ?? "";
                                     ch.Send(Msg.Build(Proto.PrivacyStatus, delegate (BinaryWriter w) { w.Write(on); w.Write(msg); }));
                                 }
+                                break;
+                            }
+                        case Proto.VideoMode:
+                            {
+                                bool want = r.ReadBoolean();
+                                if (want != videoWanted)
+                                {
+                                    Log.Write(want ? "控制端要求顯示卡串流" : "控制端關閉顯示卡串流");
+                                    videoWanted = want;
+                                    if (want) { videoFailed = false; lock (bwLock) { wantDiv = 1; lastSwitchMs = clock.ElapsedMilliseconds; bwSamples = 0; } }
+                                    else SendVideoStatus(false, "");
+                                }
+                                forceFull = true;
+                                break;
+                            }
+                        case Proto.ViewSize:
+                            {
+                                bool en = r.ReadBoolean();
+                                int vw = r.ReadInt32(), vh = r.ReadInt32();
+                                DisplayMode.Match(en, vw, vh);
                                 break;
                             }
                         case Proto.ClipSet:
