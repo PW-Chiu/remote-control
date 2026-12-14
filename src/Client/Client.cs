@@ -530,7 +530,7 @@ namespace RemoteControl
             string mode = (videoOn ? "H.264" : "JPEG") + (d2d != null ? (d2d.HighQualityScaling ? " + GPU 顯示（高品質放大）" : " + GPU 顯示") : " + CPU 顯示") + (highQuality ? "，高畫質" : "");
             long ss = Interlocked.Exchange(ref syncSum, 0), sn = Interlocked.Exchange(ref syncN, 0);
             int un = soundPlayer.Underruns - lastUnderruns; lastUnderruns += un;
-            string smooth = smoothOn ? ", 平順模式（緩衝 " + (int)smoothDelay + " ms）" : "";
+            string smooth = smoothOn ? ", 平順模式（緩衝 " + (int)smoothCur + " / " + (int)smoothDelay + " ms）" : "";
             string sync = sn > 0 ? ", 聲音比畫面" + (ss / sn >= 0 ? "慢 " : "快 ") + Math.Abs(ss / sn) + " ms（聲音緩衝 " + soundPlayer.QueuedMs + " ms，聲音斷 " + un + " 次）" : "";
             return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 最久 {7} ms 沒新畫面, 解碼 {2} ms, 顯示 {3:0.0} 次/秒 {4} ms, {5}, 上限 {6} fps{8}",
                 d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0, pc / secs, pc > 0 ? pm / pc : 0, mode, fpsLimit, gap, smooth + sync);
@@ -1190,12 +1190,16 @@ namespace RemoteControl
         byte[] latestMove;
         int movePending;
         int lastX, lastY;
+        bool hadMove;
         readonly HashSet<byte> pressedButtons = new HashSet<byte>();
 
         void SendMouse(byte type, MouseEventArgs e, byte button, bool down)
         {
             int x, y;
             if (!MapPoint(e.Location, out x, out y)) return;
+            // Windows 有時候滑鼠沒動也會發「移動」（游標形狀換了、工具列重排）：位置一樣就不送，也不算操作
+            if (type == Proto.MouseMove && x == lastX && y == lastY && hadMove) return;
+            hadMove = true;
             lastX = x; lastY = y;
             if (type == Proto.MouseMove)
             {
@@ -1641,7 +1645,9 @@ namespace RemoteControl
         volatile bool smoothOn, playerStop;
         bool smoothWanted = ClientSettings.Smooth;
         readonly ToolStripButton smoothBtn = new ToolStripButton();
-        double offMin = double.NaN, jitHigh, smoothDelay = 150;   // 最快送到的時間差、最近慢了多少、緩衝多久
+        double offMin = double.NaN, jitHigh, smoothDelay = 150;   // 最快送到的時間差、最近慢了多少、要緩衝多久
+        double smoothCur;              // 現在實際緩衝多久：開啟時從 0 慢慢加上去（播慢一點點），不要一下停住
+        long firstVideoAt = -1;
         long lastInputAt = -100000, lastVideoAt;
         readonly Queue<long> motion = new Queue<long>();          // 最近 2 秒收到畫面的時間
         Thread player;
@@ -1655,6 +1661,7 @@ namespace RemoteControl
         void SetSmooth(bool on, string why)
         {
             if (smoothOn == on) return;
+            if (on) smoothCur = 0;
             smoothOn = on;
             Send(Msg.Build(Proto.Smooth, delegate (BinaryWriter w) { w.Write(on); }));
             vqEvent.Set();
@@ -1679,9 +1686,11 @@ namespace RemoteControl
             if (f.CapAt != long.MinValue)
             {
                 double transit = now - f.CapAt;   // 含兩台時鐘的固定差
+                if (firstVideoAt < 0) firstVideoAt = now;
                 offMin = double.IsNaN(offMin) || transit < offMin ? transit : offMin + 0.02;
-                jitHigh = Math.Max(transit - offMin, jitHigh - 0.7);   // 每秒約忘掉 20 ms
-                double want = Math.Max(100, Math.Min(400, jitHigh + 40));
+                // 剛連線那 3 秒（畫面一次湧進來）不算；最近慢了多少每秒約忘掉 20 ms
+                if (now - firstVideoAt > 3000) jitHigh = Math.Max(transit - offMin, jitHigh - 0.7);
+                double want = Math.Max(100, Math.Min(300, jitHigh + 40));
                 smoothDelay = want > smoothDelay ? smoothDelay + (want - smoothDelay) * 0.2 : smoothDelay - 0.5;
                 motion.Enqueue(now);
                 while (motion.Count > 0 && now - motion.Peek() > 2000) motion.Dequeue();
@@ -1719,8 +1728,13 @@ namespace RemoteControl
                         if (!smoothOn || head.CapAt == long.MinValue || double.IsNaN(offMin) || vq.Count > 40) f = vq.Dequeue();
                         else
                         {
-                            long due = head.CapAt + (long)(offMin + smoothDelay);
-                            if (due <= now) f = vq.Dequeue();
+                            long due = head.CapAt + (long)(offMin + smoothCur);
+                            if (due <= now)
+                            {
+                                f = vq.Dequeue();
+                                // 每張多等 4 ms（約慢 10%，看不太出來），1～2 秒後緩衝就補足；要縮小時每張少 2 ms
+                                smoothCur = smoothCur < smoothDelay ? Math.Min(smoothDelay, smoothCur + 4) : Math.Max(smoothDelay, smoothCur - 2);
+                            }
                             else waitMs = (int)Math.Min(100, due - now);
                         }
                     }
