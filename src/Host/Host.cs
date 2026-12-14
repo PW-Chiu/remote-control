@@ -1514,7 +1514,7 @@ namespace RemoteControl
                 if (camFailed) return;
                 string err = CamFeed.Prepare();
                 string msg = err ?? L.T("攝影機畫面已送到被控端。請在會議軟體的攝影機選單選「", "Camera video is reaching the remote PC. In the meeting app, choose \"") + CamFeed.CameraName +
-                    L.T("」（會議網頁如果早就開著，重新整理一次才看得到）。", "\" as the camera (reload the meeting page if it was already open).");
+                    L.T("」。\r\n清單裡沒有的話：把被控端的瀏覽器整個關掉再打開（只有第一次需要）。", "\" as the camera.\r\nIf it is not in the list, close the browser on the remote PC completely and open it again (only needed the first time).");
                 ch.Send(Msg.Build(Proto.CamStatus, delegate (BinaryWriter w) { w.Write(err == null); w.Write(msg); }));
                 if (err != null) { camFailed = true; Log.Write("攝影機: " + err); return; }
                 cam = new CamFeed();

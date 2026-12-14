@@ -228,7 +228,7 @@ The HTTPS address is still reachable only from your own Tailscale network. To re
 
 **Using it:** after connecting, open the ☰ menu and turn on "Microphone" and/or "Camera". They are off at the start of every connection.
 - **Microphone**: needs VB-Audio Virtual Cable on the remote PC, the same as RCClient's remote microphone (see below).
-- **Camera**: the remote PC gets a camera called "**RemoteControl Camera**"; choose it in the meeting app's camera list (reload the meeting page if it was already open). A small mirror view of yourself appears at the bottom left of the iPad. When the camera is off, that camera shows black.
+- **Camera**: the remote PC gets a camera called "**RemoteControl Camera**"; choose it in the meeting app's camera list. **The first time**, a browser that was already open on the remote PC does not see the new camera: close that browser completely (all its windows) and open it again. After that it is always in the list. A small mirror view of yourself appears at the bottom left of the iPad. When the camera is off, that camera shows black.
 - The camera is 1280x720 at about 15 frames per second. On a slow upload connection frames are skipped rather than delayed.
 - The camera appears on the remote PC the first time you turn it on and stays in the camera list afterwards; uninstalling the host removes it.
 - iPadOS stops the microphone and camera when Safari goes to the background.
