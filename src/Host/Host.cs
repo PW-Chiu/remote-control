@@ -1319,12 +1319,15 @@ namespace RemoteControl
                                 if (want && sound == null)
                                 {
                                     Log.Write("控制端要求遠端聲音");
-                                    sound = new LoopbackCapture(delegate (int rate, byte[] pcm)
+                                    LoopbackCapture lc = null;
+                                    lc = new LoopbackCapture(delegate (int rate, byte[] pcm)
                                     {
                                         if (!running) return;
-                                        long ts = clock.ElapsedMilliseconds - pcm.Length * 1000L / (rate * 4);   // 這段聲音開始的時間（跟畫面同一個時鐘）
+                                        // 這段聲音從被控端喇叭出來的時間（跟畫面同一個時鐘）：開始錄的時間 + 喇叭延遲
+                                        long ts = clock.ElapsedMilliseconds - pcm.Length * 1000L / (rate * 4) + lc.OutputLatencyMs;
                                         try { ch.Send(Msg.Build(Proto.Sound, delegate (BinaryWriter w) { w.Write(rate); w.Write(pcm.Length); w.Write(pcm); w.Write(ts); })); } catch { }
-                                    }, delegate (string err) { Log.Write("遠端聲音無法錄製: " + err); });
+                                    }, delegate (string msg) { Log.Write("遠端聲音: " + msg); });
+                                    sound = lc;
                                     sound.Start();
                                 }
                                 else if (!want && sound != null) { sound.Stop(); sound = null; Log.Write("控制端關閉遠端聲音"); }

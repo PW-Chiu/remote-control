@@ -58,6 +58,8 @@ namespace RemoteControl
         readonly Action<int, byte[]> onChunk;
         readonly Action<string> log;
         volatile bool running;
+        /// <summary>錄到的聲音還要多久才會從這台的喇叭出來（ms）。影片播放器會讓畫面配合喇叭的時間，所以聲音的時間要往後算這麼多</summary>
+        public volatile int OutputLatencyMs;
         Thread thread;
 
         public LoopbackCapture(Action<int, byte[]> onChunk, Action<string> log) { this.onChunk = onChunk; this.log = log; }
@@ -113,6 +115,11 @@ namespace RemoteControl
                 Guid ciid = typeof(IAudioCaptureClient).GUID;
                 Check(ac.GetService(ref ciid, out o), "GetService");
                 cap = (IAudioCaptureClient)o;
+                long lat, defPeriod, minPeriod;
+                if (ac.GetStreamLatency(out lat) != 0) lat = 0;
+                if (ac.GetDevicePeriod(out defPeriod, out minPeriod) != 0) defPeriod = 100000;
+                OutputLatencyMs = (int)Math.Min(200, (lat + defPeriod) / 10000);
+                if (log != null) log("喇叭延遲約 " + OutputLatencyMs + " ms（" + rate + " Hz，" + ch + " 聲道）");
                 Check(ac.Start(), "Start");
 
                 // 每 20 ms 送一段
