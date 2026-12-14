@@ -61,6 +61,9 @@ namespace RemoteControl
             Box f = new Box();
             // 嗶聲：直接送到預設的喇叭（跟一般程式播聲音一樣），一直開著，每次只要送出同一段
             IntPtr hOut = IntPtr.Zero, hdr = IntPtr.Zero, data = IntPtr.Zero;
+            // 整段測試同時播一段小到聽不見的雜訊：聲音就會像播影片時一樣連續不斷地傳到控制端。
+            // 只有嗶聲的話，每一聲都是從安靜中突然開始，控制端要重新開始播，量到的延遲會比看影片時大
+            IntPtr hBed = IntPtr.Zero, bedHdr = IntPtr.Zero, bedData = IntPtr.Zero;
             string sndErr = null;
             try
             {
@@ -78,6 +81,23 @@ namespace RemoteControl
                     rc = waveOutPrepareHeader(hOut, hdr, Audio.HdrSize);
                     if (rc != 0) sndErr = "waveOutPrepareHeader " + rc;
                 }
+                if (sndErr == null && waveOutOpen(out hBed, -1, ref fmt, IntPtr.Zero, IntPtr.Zero, 0) == 0)
+                {
+                    int bn = 48000 * 4 * (SyncProbe.Flashes + 3);
+                    byte[] bed = new byte[bn];
+                    Random rnd = new Random(7);
+                    for (int i = 0; i + 3 < bn; i += 4)
+                    {
+                        short v = (short)rnd.Next(-12, 13);     // 約 -70 dB：聽不見，但不是完全無聲
+                        bed[i] = bed[i + 2] = (byte)v; bed[i + 1] = bed[i + 3] = (byte)(v >> 8);
+                    }
+                    bedData = Marshal.AllocHGlobal(bn);
+                    Marshal.Copy(bed, 0, bedData, bn);
+                    bedHdr = Marshal.AllocHGlobal(Audio.HdrSize);
+                    Marshal.StructureToPtr(new Audio.WAVEHDR { lpData = bedData, dwBufferLength = (uint)bn }, bedHdr, false);
+                    if (waveOutPrepareHeader(hBed, bedHdr, Audio.HdrSize) == 0) waveOutWrite(hBed, bedHdr, Audio.HdrSize);
+                }
+                else hBed = IntPtr.Zero;
                 f.FormBorderStyle = FormBorderStyle.None;
                 f.StartPosition = FormStartPosition.Manual;
                 f.BackColor = Color.Black;
@@ -127,6 +147,14 @@ namespace RemoteControl
                     if (hdr != IntPtr.Zero) waveOutUnprepareHeader(hOut, hdr, Audio.HdrSize);
                     waveOutClose(hOut);
                 }
+                if (hBed != IntPtr.Zero)
+                {
+                    waveOutReset(hBed);
+                    if (bedHdr != IntPtr.Zero) waveOutUnprepareHeader(hBed, bedHdr, Audio.HdrSize);
+                    waveOutClose(hBed);
+                }
+                if (bedHdr != IntPtr.Zero) Marshal.FreeHGlobal(bedHdr);
+                if (bedData != IntPtr.Zero) Marshal.FreeHGlobal(bedData);
                 if (hdr != IntPtr.Zero) Marshal.FreeHGlobal(hdr);
                 if (data != IntPtr.Zero) Marshal.FreeHGlobal(data);
                 timeEndPeriod(1);
