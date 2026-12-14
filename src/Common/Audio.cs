@@ -246,4 +246,105 @@ namespace RemoteControl
             }
         }
     }
+    /// <summary>
+    /// 播放遠端傳來的聲音（16-bit 立體聲）到這台的預設喇叭。網路一下快一下慢：先存約 0.1 秒再開始播，
+    /// 播完沒得播時再重新存；排太多（超過約 0.4 秒）就丟掉，聲音不會越來越延遲。
+    /// </summary>
+    class SoundPlayer
+    {
+        [DllImport("winmm.dll")] static extern int waveOutOpen(out IntPtr h, int dev, ref Audio.WAVEFORMATEX f, IntPtr cb, IntPtr inst, int flags);
+        [DllImport("winmm.dll")] static extern int waveOutPrepareHeader(IntPtr h, IntPtr hdr, int size);
+        [DllImport("winmm.dll")] static extern int waveOutUnprepareHeader(IntPtr h, IntPtr hdr, int size);
+        [DllImport("winmm.dll")] static extern int waveOutWrite(IntPtr h, IntPtr hdr, int size);
+        [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr h);
+        [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr h);
+
+        const int Slots = 64, SlotBytes = 16384;
+        IntPtr hOut;
+        int rate;
+        readonly IntPtr[] hdrs = new IntPtr[Slots];
+        readonly bool[] busy = new bool[Slots];
+        readonly int[] lens = new int[Slots];
+        readonly object l = new object();
+        readonly System.IO.MemoryStream pre = new System.IO.MemoryStream();
+        public string Error;
+
+        public void Write(int sampleRate, byte[] pcm)
+        {
+            lock (l)
+            {
+                if (hOut == IntPtr.Zero || sampleRate != rate)
+                {
+                    CloseLocked();
+                    Audio.WAVEFORMATEX f = new Audio.WAVEFORMATEX();
+                    f.wFormatTag = 1; f.nChannels = 2; f.nSamplesPerSec = (uint)sampleRate; f.wBitsPerSample = 16;
+                    f.nBlockAlign = 4; f.nAvgBytesPerSec = (uint)sampleRate * 4; f.cbSize = 0;
+                    int rc = waveOutOpen(out hOut, -1, ref f, IntPtr.Zero, IntPtr.Zero, 0);
+                    if (rc != 0) { hOut = IntPtr.Zero; Error = "waveOutOpen " + rc; return; }
+                    rate = sampleRate;
+                    for (int i = 0; i < Slots; i++) hdrs[i] = Audio.AllocHeader(SlotBytes);
+                }
+                int bytesPerSec = rate * 4;
+                int queued = Reclaim();
+                if (queued == 0)
+                {
+                    // 沒有在播（剛開始或網路停頓過）：先存約 0.1 秒
+                    pre.Write(pcm, 0, pcm.Length);
+                    if (pre.Length < bytesPerSec / 10) return;
+                    byte[] all = pre.ToArray();
+                    pre.SetLength(0);
+                    for (int o = 0; o < all.Length; o += SlotBytes) Queue(all, o, Math.Min(SlotBytes, all.Length - o));
+                    return;
+                }
+                if (queued > bytesPerSec * 4 / 10) return;   // 排太多：丟掉這段
+                Queue(pcm, 0, pcm.Length);
+            }
+        }
+
+        int Reclaim()
+        {
+            int bytes = 0;
+            for (int i = 0; i < Slots; i++)
+            {
+                if (!busy[i]) continue;
+                if (Audio.Done(hdrs[i])) { waveOutUnprepareHeader(hOut, hdrs[i], Audio.HdrSize); busy[i] = false; }
+                else bytes += lens[i];
+            }
+            return bytes;
+        }
+
+        void Queue(byte[] pcm, int offset, int count)
+        {
+            for (int i = 0; i < Slots; i++)
+            {
+                if (busy[i]) continue;
+                int n = Math.Min(count, SlotBytes);
+                Marshal.Copy(pcm, offset, Audio.Data(hdrs[i]), n);
+                Marshal.WriteInt32(hdrs[i], Audio.LengthOffset, n);
+                Marshal.WriteInt32(hdrs[i], Audio.FlagsOffset, 0);
+                waveOutPrepareHeader(hOut, hdrs[i], Audio.HdrSize);
+                waveOutWrite(hOut, hdrs[i], Audio.HdrSize);
+                busy[i] = true; lens[i] = n;
+                return;
+            }
+        }
+
+        public void Close() { lock (l) CloseLocked(); }
+
+        void CloseLocked()
+        {
+            pre.SetLength(0);
+            if (hOut == IntPtr.Zero) return;
+            waveOutReset(hOut);
+            for (int i = 0; i < Slots; i++)
+            {
+                if (busy[i]) waveOutUnprepareHeader(hOut, hdrs[i], Audio.HdrSize);
+                busy[i] = false;
+                Audio.FreeHeader(hdrs[i]);
+                hdrs[i] = IntPtr.Zero;
+            }
+            waveOutClose(hOut);
+            hOut = IntPtr.Zero;
+        }
+    }
 }

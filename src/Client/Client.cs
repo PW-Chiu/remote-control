@@ -122,6 +122,15 @@ namespace RemoteControl
             set { try { File.WriteAllText(HqPath, value ? "1" : "0"); } catch { } }
         }
 
+        static string SoundPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "remote-sound.txt"); } }
+
+        /// <summary>播放遠端的聲音（記住上次的選擇；預設開）</summary>
+        public static bool RemoteSound
+        {
+            get { try { return !File.Exists(SoundPath) || File.ReadAllText(SoundPath).Trim() != "0"; } catch { return true; } }
+            set { try { File.WriteAllText(SoundPath, value ? "1" : "0"); } catch { } }
+        }
+
         static string VideoPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "gpu-stream.txt"); } }
 
         /// <summary>顯示卡串流（H.264；記住上次的選擇；預設開）</summary>
@@ -616,6 +625,25 @@ namespace RemoteControl
                 "When on: GPU streaming becomes near lossless (up to about 60 Mbps at 1080p, lowered automatically when the network cannot keep up); in the normal way moving content stays sharp and resolution is never lowered. Turn it off on a poor network.");
         }
 
+        // ---- 遠端聲音：被控端正在播放的聲音傳過來，在這台的喇叭播 ----
+        readonly ToolStripButton soundBtn = new ToolStripButton();
+        bool soundWanted = ClientSettings.RemoteSound;
+        readonly SoundPlayer soundPlayer = new SoundPlayer();
+        bool soundErrLogged;
+
+        void UpdateSoundButton()
+        {
+            soundBtn.Checked = soundWanted;
+            soundBtn.Text = soundWanted ? L.T("遠端聲音：開", "Remote sound: ON") : L.T("遠端聲音：關", "Remote sound: OFF");
+            soundBtn.ToolTipText = L.T("在這台的喇叭播放遠端電腦正在播放的聲音（影片、音樂、系統音效）。", "Play the sound of the remote PC (video, music, system sounds) on this PC's speakers.");
+        }
+
+        void SendSoundWant()
+        {
+            bool want = soundWanted;
+            Send(Msg.Build(Proto.SoundWant, delegate (BinaryWriter w) { w.Write(want); }));
+        }
+
         // ---- 麥克風：把這台的麥克風聲音即時送到遠端（遠端需安裝 VB-Audio Virtual Cable） ----
         readonly ToolStripButton micBtn = new ToolStripButton();
         MicCapture micCapture;
@@ -782,6 +810,17 @@ namespace RemoteControl
                 view.Focus();
             };
             bar.Items.Add(micBtn);
+            UpdateSoundButton();
+            soundBtn.Click += delegate
+            {
+                soundWanted = !soundWanted;
+                ClientSettings.RemoteSound = soundWanted;
+                if (!soundWanted) soundPlayer.Close();
+                SendSoundWant();
+                UpdateSoundButton();
+                view.Focus();
+            };
+            bar.Items.Add(soundBtn);
             bar.Items.Add(new ToolStripSeparator());
 
             // ---- 檔案傳輸 ----
@@ -872,6 +911,7 @@ namespace RemoteControl
                 ks.Start();
                 SendSettings();
                 SendViewSize(true);
+                SendSoundWant();
                 Thread rx = new Thread(ReceiveLoop);
                 rx.IsBackground = true;
                 rx.Start();
@@ -889,6 +929,7 @@ namespace RemoteControl
             {
                 closing = true;
                 miniTimer.Stop();
+                soundPlayer.Close();
                 if (d2d != null) { try { d2d.Dispose(); } catch { } d2d = null; }
                 viewSizeTimer.Stop();
                 viewSizeTimer.Dispose();
@@ -1723,6 +1764,17 @@ namespace RemoteControl
                                     SendVideoMode();
                                 }
                                 ch.Send(new byte[] { Proto.Ack });
+                                break;
+                            }
+                        case Proto.Sound:
+                            {
+                                int rate = r.ReadInt32();
+                                byte[] pcm = r.ReadBytes(r.ReadInt32());
+                                if (soundWanted)
+                                {
+                                    soundPlayer.Write(rate, pcm);
+                                    if (soundPlayer.Error != null && !soundErrLogged) { soundErrLogged = true; NetLog.Write("控制端：無法播放遠端聲音（" + soundPlayer.Error + "）"); }
+                                }
                                 break;
                             }
                         case Proto.VideoStatus:

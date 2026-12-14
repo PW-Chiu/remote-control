@@ -480,6 +480,8 @@ namespace RemoteControl
         int dxErrLogs;
         long lastDxFrame, lastGdi;
         long gdiUntil;              // 在這之前改用 GDI（DXGI 停住時）
+        int dxWinFrames, dxRate = 99; long dxWinStart;   // DXGI 最近 1 秒給了幾張新畫面
+        long slowMissAt = -100000; int slowLogs;          // 上次發現 DXGI 漏掉影片的時間
         int staleLogs;
         bool dxLogged;
         Rectangle[] lowQ;           // 每一條：移動中用低畫質送過、等靜止後要補清晰版的範圍
@@ -915,11 +917,15 @@ namespace RemoteControl
             bool gdiMode = now < gdiUntil;
             // DXGI 超過 1 秒沒新畫面：用 GDI 抽查一次，若畫面其實有變，代表 DXGI 停住了（多半是螢幕被關掉）
             bool probe = dx != null && !needSeed && !gdiMode && now - lastDxFrame > 1000 && now - lastGdi >= 2000;
+            if (now - dxWinStart >= 1000) { dxRate = (int)(dxWinFrames * 1000 / Math.Max(1, now - dxWinStart)); dxWinFrames = 0; dxWinStart = now; }
+            // DXGI 只給很少新畫面（每秒不到 10 張）：每秒用 GDI 抽查一次。播影片時 DXGI 有時只回報游標、進度條這種小更新，
+            // 影片本身的畫面卻沒更新（顯示卡直接疊加顯示影片時），遠端看起來就像掉幀
+            bool slowProbe = dx != null && !needSeed && !gdiMode && dxRate < 10 && now - lastGdi >= 1000;
             if (dx != null && !needSeed && !gdiMode)
             {
                 try
                 {
-                    if (dx.Capture(fullBuf, 50)) { changed = true; lastDxFrame = now; probe = false; }
+                    if (dx.Capture(fullBuf, 50)) { changed = true; lastDxFrame = now; probe = false; dxWinFrames++; }
                 }
                 catch (Exception ex)
                 {
@@ -929,6 +935,25 @@ namespace RemoteControl
                 }
             }
             // DXGI 不能用、剛開始、或太久沒新畫面（例如螢幕關著時 DXGI 不會更新）：用 GDI 補抓
+            if (slowProbe && !probe)
+            {
+                // 先拿 DXGI 最新的畫面跟 GDI 比；差很多代表 DXGI 漏掉了變動
+                if (probeSnap == null || probeSnap.Length != fullBuf.Length) probeSnap = new int[fullBuf.Length];
+                Array.Copy(fullBuf, probeSnap, fullBuf.Length);
+                if (GdiCapture())
+                {
+                    lastGdi = now;
+                    if (CountBigDiff(probeSnap, fullBuf) < 300) Array.Copy(probeSnap, fullBuf, fullBuf.Length);
+                    else
+                    {
+                        changed = true;
+                        // 剛發現過又發生：這段時間 DXGI 都靠不住，GDI 用久一點
+                        gdiUntil = now + (now - slowMissAt < 20000 ? 30000 : 5000);
+                        slowMissAt = now;
+                        if (slowLogs < 20) { slowLogs++; Log.Write("DXGI 漏掉畫面變動（每秒只有 " + dxRate + " 張），暫時改用 GDI " + (gdiUntil - now) / 1000 + " 秒"); }
+                    }
+                }
+            }
             if (dx == null || needSeed || gdiMode || probe)
             {
                 int len = fullBuf.Length;
@@ -1286,10 +1311,27 @@ namespace RemoteControl
                             CloseMic();
                             micFailed = false;
                             break;
+                        case Proto.SoundWant:
+                            {
+                                bool want = r.ReadBoolean();
+                                if (want && sound == null)
+                                {
+                                    Log.Write("控制端要求遠端聲音");
+                                    sound = new LoopbackCapture(delegate (int rate, byte[] pcm)
+                                    {
+                                        if (!running) return;
+                                        try { ch.Send(Msg.Build(Proto.Sound, delegate (BinaryWriter w) { w.Write(rate); w.Write(pcm.Length); w.Write(pcm); })); } catch { }
+                                    }, delegate (string err) { Log.Write("遠端聲音無法錄製: " + err); });
+                                    sound.Start();
+                                }
+                                else if (!want && sound != null) { sound.Stop(); sound = null; Log.Write("控制端關閉遠端聲音"); }
+                                break;
+                            }
                     }
                 }
             }
             catch (Exception) { }
+            if (sound != null) { sound.Stop(); sound = null; }
             CloseMic();
             running = false;
             if (upRecv != null) upRecv.Abort();
@@ -1328,6 +1370,7 @@ namespace RemoteControl
 
         // ---- 遠端麥克風：把控制端的聲音播放到 VB-Audio Virtual Cable ----
         MicPlayer mic;
+        LoopbackCapture sound;      // 遠端聲音（控制端要求時才錄）
         bool micFailed;
 
         void HandleMic(byte[] m)

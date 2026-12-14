@@ -10,7 +10,7 @@ A small AnyDesk-style remote desktop made of just two programs. **No runtime to 
 | `RCClient.exe` | **Your PC** (the controller) | Open it when needed, enter IP + password and connect |
 | Web client | iPad / phone | No app needed: open the remote PC's address in Safari (requires Tailscale) |
 
-Features: GPU screen capture (DXGI), encrypted connection, copy & paste text between the PCs, file transfer, remote microphone, privacy mode (remote screen goes black), black-screen standby after disconnect, automatic lower resolution on slow networks, wake alerts via Telegram with a face-picked camera photo, **Linux SSH sessions (MobaXterm-style: file panel + terminal)**, Chinese / English UI.
+Features: GPU screen capture (DXGI), encrypted connection, copy & paste text between the PCs, file transfer, remote sound (hear the remote PC), remote microphone, privacy mode (remote screen goes black), black-screen standby after disconnect, automatic lower resolution on slow networks, wake alerts via Telegram with a face-picked camera photo, **Linux SSH sessions (MobaXterm-style: file panel + terminal)**, Chinese / English UI.
 
 > Requirements: Windows 10 / 11 (.NET Framework 4.8, built in since Windows 10 1903). Privacy mode needs Windows 10 2004 or later.
 
@@ -233,6 +233,9 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 - After the remote PC enters black-screen standby, if someone uses its keyboard or mouse, it immediately takes a ~3-second camera burst, picks the one photo with the clearest frontal face (Windows built-in face detection) and sends it to you via your Telegram bot (the camera is kept at a fixed frame rate to reduce motion blur, and backlit faces are brightened).
 - One alert per standby; reconnecting remotely yourself does not trigger one.
 - For setup, see "What you need → Telegram bot (wake alert) tutorial" above.
+
+## Remote sound
+- Whatever the remote PC plays (video, music, system sounds) is played on the client's speakers. It is on by default; use "Remote sound: ON/OFF" in the RCClient toolbar. Uses about 1.5 Mbps while sound is playing, nothing when silent. Nothing to install.
 
 ## Remote microphone (use your PC's mic as the remote PC's mic)
 - Install the free [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) on the remote PC (run `VBCABLE_Setup_x64.exe` as administrator → Install Driver → restart).

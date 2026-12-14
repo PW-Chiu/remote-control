@@ -40,6 +40,8 @@ namespace RemoteControl
 
         public const byte NetNote = 32;        // string：控制端量到的網路狀況，寫進被控端的 network.log
         public const byte VideoStatus = 10;    // bool on, string 說明（顯示卡串流是否啟用、用哪個編碼器、或為什麼不能用）
+        public const byte Sound = 12;          // int 取樣率, int len + PCM（16-bit 立體聲）：遠端正在播放的聲音
+        public const byte SoundWant = 35;      // bool：控制端要不要聽遠端的聲音
         public const byte Video = 11;          // int w, h, int len + H.264（Annex B）：整個畫面
         public const byte VideoMode = 34;      // bool：控制端要不要顯示卡串流（控制端能解 H.264 才會送 true）
         public const byte ViewSize = 33;       // bool 自動配合解析度, int w, h：控制端顯示遠端畫面的區域（實際像素）
