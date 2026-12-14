@@ -14,10 +14,14 @@ namespace RemoteControl
     /// </summary>
     sealed class SyncTester
     {
-        [DllImport("winmm.dll")] static extern bool PlaySound(IntPtr data, IntPtr mod, uint flags);
+        [DllImport("winmm.dll")] static extern int waveOutOpen(out IntPtr h, int dev, ref Audio.WAVEFORMATEX f, IntPtr cb, IntPtr inst, int flags);
+        [DllImport("winmm.dll")] static extern int waveOutPrepareHeader(IntPtr h, IntPtr hdr, int size);
+        [DllImport("winmm.dll")] static extern int waveOutUnprepareHeader(IntPtr h, IntPtr hdr, int size);
+        [DllImport("winmm.dll")] static extern int waveOutWrite(IntPtr h, IntPtr hdr, int size);
+        [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr h);
+        [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr h);
         [DllImport("winmm.dll")] static extern int timeBeginPeriod(int ms);
         [DllImport("winmm.dll")] static extern int timeEndPeriod(int ms);
-        const uint SND_ASYNC = 1, SND_NODEFAULT = 2, SND_MEMORY = 4;
 
         sealed class Box : Form
         {
@@ -33,8 +37,7 @@ namespace RemoteControl
         long flashTs = -1, beepTs = -1, lastBeep = -100000;
         bool wasLit;
         int pixel = -1;         // 方塊中心在擷取畫面裡的位置
-        int lead = 60;          // 嗶聲比閃提前多少毫秒送出（會自動修正）
-        static GCHandle wav;
+        int lead = 120;         // 嗶聲比閃提前多少毫秒送出（會自動修正）
 
         /// <summary>開始測試。center：方塊中心（螢幕座標）；index：這一點在擷取畫面陣列裡的位置。</summary>
         public bool Start(Rectangle screen, int index)
@@ -45,7 +48,6 @@ namespace RemoteControl
                 Active = true;
                 pixel = index; flashTs = beepTs = -1; wasLit = false;
             }
-            if (!wav.IsAllocated) wav = GCHandle.Alloc(SyncProbe.BeepWav(100), GCHandleType.Pinned);
             Thread t = new Thread(delegate () { try { Run(screen); } catch (Exception ex) { Log.Write("同步測試失敗: " + ex.Message); } finally { Active = false; } });
             t.IsBackground = true;
             t.SetApartmentState(ApartmentState.STA);
@@ -57,8 +59,25 @@ namespace RemoteControl
         {
             timeBeginPeriod(1);
             Box f = new Box();
+            // 嗶聲：直接送到預設的喇叭（跟一般程式播聲音一樣），一直開著，每次只要送出同一段
+            IntPtr hOut = IntPtr.Zero, hdr = IntPtr.Zero, data = IntPtr.Zero;
+            string sndErr = null;
             try
             {
+                byte[] wav = SyncProbe.BeepWav(100);
+                int n = wav.Length - 44;
+                Audio.WAVEFORMATEX fmt = new Audio.WAVEFORMATEX { wFormatTag = 1, nChannels = 2, nSamplesPerSec = 48000, nAvgBytesPerSec = 192000, nBlockAlign = 4, wBitsPerSample = 16 };
+                int rc = waveOutOpen(out hOut, -1, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
+                if (rc != 0) { hOut = IntPtr.Zero; sndErr = "waveOutOpen " + rc; }
+                else
+                {
+                    data = Marshal.AllocHGlobal(n);
+                    Marshal.Copy(wav, 44, data, n);
+                    hdr = Marshal.AllocHGlobal(Audio.HdrSize);
+                    Marshal.StructureToPtr(new Audio.WAVEHDR { lpData = data, dwBufferLength = (uint)n }, hdr, false);
+                    rc = waveOutPrepareHeader(hOut, hdr, Audio.HdrSize);
+                    if (rc != 0) sndErr = "waveOutPrepareHeader " + rc;
+                }
                 f.FormBorderStyle = FormBorderStyle.None;
                 f.StartPosition = FormStartPosition.Manual;
                 f.BackColor = Color.Black;
@@ -74,7 +93,11 @@ namespace RemoteControl
                     while (sw.ElapsedMilliseconds < flashAt + 700)
                     {
                         long now = sw.ElapsedMilliseconds;
-                        if (!beeped && now >= beepAt) { beeped = true; PlaySound(wav.AddrOfPinnedObject(), IntPtr.Zero, SND_ASYNC | SND_NODEFAULT | SND_MEMORY); }
+                        if (!beeped && now >= beepAt)
+                        {
+                            beeped = true;
+                            if (hOut != IntPtr.Zero && sndErr == null) { int rw = waveOutWrite(hOut, hdr, Audio.HdrSize); if (rw != 0) sndErr = "waveOutWrite " + rw; }
+                        }
                         if (!on && now >= flashAt) { on = true; f.BackColor = Color.White; f.Update(); }
                         if (!off && now >= flashAt + 150) { off = true; f.BackColor = Color.Black; f.Update(); }
                         Application.DoEvents();
@@ -93,11 +116,19 @@ namespace RemoteControl
                         flashTs = beepTs = -1;
                     }
                 }
-                Log.Write("同步測試：這台電腦上「閃」比「嗶」晚（ms）: " + seen + "；嗶聲提前 " + lead + " ms 送出");
+                Log.Write("同步測試：這台電腦上「閃」比「嗶」晚（ms）: " + seen + "；嗶聲提前 " + lead + " ms 送出" + (sndErr != null ? "；嗶聲播不出來：" + sndErr : ""));
             }
             finally
             {
                 try { f.Close(); f.Dispose(); } catch { }
+                if (hOut != IntPtr.Zero)
+                {
+                    waveOutReset(hOut);
+                    if (hdr != IntPtr.Zero) waveOutUnprepareHeader(hOut, hdr, Audio.HdrSize);
+                    waveOutClose(hOut);
+                }
+                if (hdr != IntPtr.Zero) Marshal.FreeHGlobal(hdr);
+                if (data != IntPtr.Zero) Marshal.FreeHGlobal(data);
                 timeEndPeriod(1);
             }
         }
