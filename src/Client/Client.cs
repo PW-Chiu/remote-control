@@ -478,6 +478,14 @@ namespace RemoteControl
         // ---- 網路紀錄 ----
         ClientNetMonitor netMon;
         long netFrames, netDecodeMs, netBytes;
+        long lastFrameMs = -1, maxFrameGap;     // 兩張畫面之間最久隔多久（看得出有沒有卡一下）
+        readonly System.Diagnostics.Stopwatch gapClock = System.Diagnostics.Stopwatch.StartNew();
+        void NoteFrame()
+        {
+            long now = gapClock.ElapsedMilliseconds;
+            long last = Interlocked.Exchange(ref lastFrameMs, now);
+            if (last >= 0 && now - last < 3000 && now - last > Interlocked.Read(ref maxFrameGap)) Interlocked.Exchange(ref maxFrameGap, now - last);
+        }
         readonly System.Diagnostics.Stopwatch netClock = System.Diagnostics.Stopwatch.StartNew();
 
         /// <summary>從上次呼叫到現在收到的畫面：流量、張數、解壓縮加繪製的時間。</summary>
@@ -485,13 +493,14 @@ namespace RemoteControl
         {
             double secs = Math.Max(0.5, netClock.Elapsed.TotalSeconds);
             netClock.Restart();
+            long gap = Interlocked.Exchange(ref maxFrameGap, 0);
             long n = Interlocked.Exchange(ref netFrames, 0), ms = Interlocked.Exchange(ref netDecodeMs, 0);
             long b = ch.BytesReceived, d = b - netBytes;
             netBytes = b;
             long pc = Interlocked.Exchange(ref paintCount, 0), pm = Interlocked.Exchange(ref paintMs, 0);
             string mode = (videoOn ? "H.264" : "JPEG") + (d2d != null ? (d2d.HighQualityScaling ? " + GPU 顯示（高品質放大）" : " + GPU 顯示") : " + CPU 顯示") + (highQuality ? "，高畫質" : "");
-            return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 解碼 {2} ms, 顯示 {3:0.0} 次/秒 {4} ms, {5}, 上限 {6} fps",
-                d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0, pc / secs, pc > 0 ? pm / pc : 0, mode, fpsLimit);
+            return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 最久 {7} ms 沒新畫面, 解碼 {2} ms, 顯示 {3:0.0} 次/秒 {4} ms, {5}, 上限 {6} fps",
+                d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0, pc / secs, pc > 0 ? pm / pc : 0, mode, fpsLimit, gap);
         }
 
         void MarkSlow(object s, EventArgs e)
@@ -1655,6 +1664,7 @@ namespace RemoteControl
                                     Interlocked.Increment(ref frames);
                                     Interlocked.Increment(ref netFrames);
                                     Interlocked.Add(ref netDecodeMs, dt.ElapsedMilliseconds);
+                                    NoteFrame();
                                     RequestRepaint(changed);
                                 }
                                 ch.Send(new byte[] { Proto.Ack });
@@ -1697,6 +1707,7 @@ namespace RemoteControl
                                     Interlocked.Increment(ref frames);
                                     Interlocked.Increment(ref netFrames);
                                     Interlocked.Add(ref netDecodeMs, dt.ElapsedMilliseconds);
+                                    NoteFrame();
                                     RequestRepaint(changed);
                                 }
                                 else if (++badVideo >= 20 && Environment.TickCount - lastVideoReset > 3000)

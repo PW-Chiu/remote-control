@@ -453,6 +453,10 @@ namespace RemoteControl
         // 依網路自動調整位元率：控制端來不及收（2 張都還在途中、要等）表示網路塞住了，就降低位元率；
         // 一段時間都很順、而且真的用到目前的量才慢慢調回去。不然畫面一下子全變（換場景、離開全螢幕）時單張太大，會卡一下
         int kbpsLimit = int.MaxValue, kbpsNow, calmWins, rateLogs;
+        // 上次塞住時實際送得出去的量：之後只快速升到它的 85%，要很久都很順才試著再往上，
+        // 不然會「升高 → 塞住卡一下 → 降低 → 再升高」每幾秒卡一次
+        int kbpsCeiling = int.MaxValue;
+        long ceilingAt;
         long adaptStart, adaptWaitMs, adaptBytes;
         long statWaitMs, statMaxGap;
         int refreshLeft;
@@ -528,6 +532,8 @@ namespace RemoteControl
             {
                 Native.DisplayNotRequired();
                 running = false;
+                // 斷線前最後幾秒的統計也寫下來（卡住後馬上斷線時才看得到）
+                try { if (clock.ElapsedMilliseconds - statStart >= 1000) LogStats(clock.ElapsedMilliseconds); } catch { }
                 ch.Dispose();
                 if (dx != null) { dx.Dispose(); dx = null; }
                 DisposeEncoder();
@@ -600,13 +606,25 @@ namespace RemoteControl
             // 只有真的用到大部分位元率、又在等控制端時才算網路塞住。只送一點點卻在等（換解析度、控制端忙著重建畫面）不是網路的問題
             if (blocked > 0.15 && sentKbps * 2 >= cur)
             {
-                // 網路塞住：降到實際送得出去的量以下
+                // 網路塞住：降到實際送得出去的量以下，並記住這個上限
                 next = (int)Math.Max(min, Math.Min(cur * 0.75, sentKbps * 0.85));
+                kbpsCeiling = (int)Math.Max(min, Math.Min(kbpsCeiling, Math.Max(sentKbps, next)));
+                ceilingAt = now;
                 calmWins = 0;
             }
             else if (blocked < 0.05 && cur < max)
             {
-                if (++calmWins >= 2) { next = (int)Math.Min(max, cur * 1.25 + 1000); calmWins = 0; }
+                int safe = kbpsCeiling == int.MaxValue ? max : (int)(kbpsCeiling * 0.85);
+                if (cur < safe) { if (++calmWins >= 2) { next = (int)Math.Min(safe, cur * 1.25 + 1000); calmWins = 0; } }
+                else if (now - ceilingAt > 30000)
+                {
+                    // 30 秒都沒塞住：網路可能變好了，上限放寬 10% 再試
+                    kbpsCeiling = (int)Math.Min(max, kbpsCeiling * 1.1 + 1000);
+                    ceilingAt = now;
+                    next = (int)Math.Min(max, kbpsCeiling * 0.85);
+                    if (kbpsCeiling >= max) kbpsCeiling = int.MaxValue;
+                    calmWins = 0;
+                }
             }
             else calmWins = 0;
             if (next == cur) return;
