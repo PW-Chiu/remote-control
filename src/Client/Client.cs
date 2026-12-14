@@ -532,7 +532,7 @@ namespace RemoteControl
         ToolStripMenuItem offsetMenu;
         // 同步測試：被控端閃一下＋嗶一聲，這裡記下每次「閃」和「嗶」在被控端的時間、和在這台播出來的時間
         readonly object syncLock = new object();
-        long syncUntil = -1, syncLastBeep = -100000;
+        long syncUntil = -1, syncLastBeep = -100000, syncSmoothAt;
         int syncX, syncY;
         bool syncLit, syncAsked;
         readonly List<long[]> syncFlashes = new List<long[]>(), syncBeeps = new List<long[]>();
@@ -627,6 +627,7 @@ namespace RemoteControl
                     long atSource = f[0] - best[0];             // 被控端：閃比嗶晚多少
                     long here = f[1] - best[1];                 // 這台：閃比嗶晚多少
                     src.Add(atSource);
+                    if (f[2] == 2) continue;                    // 平順模式的緩衝還在補：不算
                     (f[2] != 0 ? smooth : live).Add(here - atSource);   // 傳過來之後多出來的落差
                 }
             }
@@ -1801,7 +1802,14 @@ namespace RemoteControl
         void NoteInput()
         {
             lastInputAt = gapClock.ElapsedMilliseconds;
-            if (smoothOn) SetSmooth(false, "有操作");
+            if (smoothOn && !SyncForce()) SetSmooth(false, "有操作");
+        }
+
+        /// <summary>同步測試的後半段固定用平順模式（不管有沒有操作、畫面動不動），兩種模式才都量得到。</summary>
+        bool SyncForce()
+        {
+            long u = syncUntil, now = gapClock.ElapsedMilliseconds;
+            return u > 0 && now >= syncSmoothAt && now < u;
         }
 
         void SetSmooth(bool on, string why)
@@ -1844,6 +1852,13 @@ namespace RemoteControl
                 while (motion.Count > 0 && now - motion.Peek() > 2000) motion.Dequeue();
                 // 2 秒內收到 40 張以上（約每秒 20 張，影片）、而且 2 秒沒操作：開平順模式
                 if (smoothWanted && !smoothOn && motion.Count >= 40 && now - lastInputAt > 2000) SetSmooth(true, "畫面一直在動");
+                else if (!smoothOn && SyncForce())
+                {
+                    // 測試時畫面每秒只有幾張：緩衝直接補滿，聲音也馬上照新的延遲對齊，不要慢慢調
+                    SetSmooth(true, "同步測試");
+                    smoothCur = smoothDelay;
+                    if (!double.IsNaN(videoLat)) videoLat += smoothDelay;
+                }
             }
             if (smoothOn) { f.Acked = true; try { ch.Send(new byte[] { Proto.Ack }); } catch { } }
             lock (vq) vq.Enqueue(f);
@@ -1890,7 +1905,7 @@ namespace RemoteControl
                 if (f == null)
                 {
                     // 影片停了（1.5 秒沒新畫面）：回到即時，下次操作不用等緩衝
-                    if (smoothOn && now - lastVideoAt > 1500) SetSmooth(false, "畫面停了");
+                    if (smoothOn && now - lastVideoAt > 1500 && !SyncForce()) SetSmooth(false, "畫面停了");
                     vqEvent.WaitOne(waitMs);
                     continue;
                 }
@@ -1950,7 +1965,7 @@ namespace RemoteControl
                     if (syncSeen && gapClock.ElapsedMilliseconds < syncUntil)
                     {
                         bool lit = SyncProbe.Lit(syncPix);
-                        if (lit && !syncLit) lock (syncLock) syncFlashes.Add(new long[] { capAt, gapClock.ElapsedMilliseconds + 10, smoothOn ? 1 : 0 });
+                        if (lit && !syncLit) lock (syncLock) syncFlashes.Add(new long[] { capAt, gapClock.ElapsedMilliseconds + 10, !smoothOn ? 0 : smoothCur >= smoothDelay - 10 ? 1 : 2 });
                         syncLit = lit;
                     }
                 }
@@ -2147,6 +2162,7 @@ namespace RemoteControl
                                 int sx = r.ReadInt32(), sy = r.ReadInt32();
                                 lock (syncLock) { syncFlashes.Clear(); syncBeeps.Clear(); }
                                 syncX = Math.Max(0, sx); syncY = Math.Max(0, sy); syncLit = false;
+                                syncSmoothAt = gapClock.ElapsedMilliseconds + SyncProbe.Flashes * 500 - 1000;   // 前 5 次即時、之後平順
                                 syncUntil = gapClock.ElapsedMilliseconds + SyncProbe.Flashes * 1000 + 2500;
                                 // 同時錄這台真正播出來的聲音：嗶聲實際什麼時候從喇叭出來
                                 lock (syncLock) syncHeard.Clear();
