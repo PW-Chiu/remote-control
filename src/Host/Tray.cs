@@ -12,7 +12,7 @@ namespace RemoteControl
     class TrayContext : ApplicationContext
     {
         readonly HostServer server;
-        readonly int port;
+        readonly int port, webPort;
         readonly NotifyIcon icon = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly ToolStripMenuItem statusItem = new ToolStripMenuItem();
@@ -23,6 +23,7 @@ namespace RemoteControl
         {
             this.server = server;
             this.port = cfg.Port;
+            this.webPort = cfg.WebPort >= 0 ? cfg.WebPort : cfg.Port + 1;
             idleIcon = MakeIcon(Color.FromArgb(96, 106, 122));
             activeIcon = MakeIcon(Color.FromArgb(108, 150, 112));
 
@@ -67,6 +68,7 @@ namespace RemoteControl
             });
             menu.Items.Add(L.T("修改密碼 / 連接埠…", "Change password / port..."), null, delegate { ChangeSettings(); });
             menu.Items.Add(L.T("喚醒通知（Telegram）…", "Wake notification (Telegram)..."), null, delegate { using (TelegramForm f = new TelegramForm()) f.ShowDialog(); });
+            if (webPort > 0) menu.Items.Add(L.T("iPad 麥克風／攝影機（啟用 HTTPS 網址）…", "iPad microphone / camera (enable HTTPS address)..."), null, delegate { HttpsSetup.Run(webPort); });
             menu.Items.Add(L.T("查看連線紀錄", "View connection log"), null, delegate { OpenLog(); });
             menu.Items.Add(L.T("查看網路紀錄", "View network log"), null, delegate { NetLog.Open(); });
             ToolStripMenuItem lang = new ToolStripMenuItem("語言 / Language");

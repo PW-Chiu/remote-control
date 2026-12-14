@@ -213,7 +213,26 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 - Bluetooth mice, trackpads and hardware keyboards work too (⌘ acts as Ctrl).
 - **Typing**: tap ⌨ (bottom left) to show the keyboard; any input method works. A bar above the keyboard has Esc, Tab, Ctrl, Alt, Shift, Win, arrows etc. Tap Ctrl/Alt/Shift/Win to latch it, then press the next key for a shortcut.
 - The web client only accepts Tailscale and local connections. To disable it, add `WebPort=0` to `host.ini`.
-- The web client does not support clipboard, file transfer or microphone yet (use RCClient).
+- The web client plays the host's sound ("Remote sound" in the menu, on by default).
+- The web client does not support clipboard or file transfer yet (use RCClient).
+
+### iPad microphone and camera (for meetings on the remote PC)
+Use this when you join a meeting (Google Meet, Teams...) in the remote PC's browser but want the iPad's microphone and camera. No extra app is needed for the camera.
+
+**One-time setup: an HTTPS address.** Browsers only allow the microphone and camera on HTTPS pages, so the web client needs an HTTPS address from Tailscale:
+1. On the remote PC, right-click the tray icon and choose "**iPad microphone / camera (enable HTTPS address)...**".
+2. If it says HTTPS certificates are not enabled, open the [Tailscale admin DNS page](https://login.tailscale.com/admin/dns), press "Enable HTTPS" under "HTTPS Certificates", then choose the menu item again. (The PC's Tailscale name then appears in the public certificate log; that is normal for HTTPS certificates.)
+3. It shows an address like `https://your-pc.your-tailnet.ts.net/`. Open that on the iPad. If the old address is on the home screen, add the new one again.
+
+The HTTPS address is still reachable only from your own Tailscale network. To remove it, run `tailscale serve reset` on the remote PC.
+
+**Using it:** after connecting, open the ☰ menu and turn on "Microphone" and/or "Camera". They are off at the start of every connection.
+- **Microphone**: needs VB-Audio Virtual Cable on the remote PC, the same as RCClient's remote microphone (see below).
+- **Camera**: the remote PC gets a camera called "**RemoteControl Camera**"; choose it in the meeting app's camera list (reload the meeting page if it was already open). A small mirror view of yourself appears at the bottom left of the iPad. When the camera is off, that camera shows black.
+- The camera is 1280x720 at about 15 frames per second. On a slow upload connection frames are skipped rather than delayed.
+- The camera appears on the remote PC the first time you turn it on and stays in the camera list afterwards; uninstalling the host removes it.
+- iPadOS stops the microphone and camera when Safari goes to the background.
+- RCClient (Windows) can send its microphone but not a camera yet.
 
 ## File transfer (RCClient toolbar "File transfer")
 - **Local → remote**: drag files or folders onto the remote screen, or use "Send files / folder to remote...". They are saved to a folder on the remote desktop.

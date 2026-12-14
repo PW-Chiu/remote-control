@@ -23,6 +23,7 @@ namespace RemoteControl
         public const byte CursorPos = 8;       // int x, y, bool visible（游標由控制端自己畫）
         public const byte CaretPos = 6;       // int x, y, w, h：遠端正在輸入的位置（w=0 表示不知道）
         public const byte MicStatus = 5;       // bool ok, string message（遠端麥克風）
+        public const byte CamStatus = 13;      // bool ok, string message（遠端攝影機）
 
         // Client -> Host
         public const byte Ack = 20;
@@ -35,6 +36,8 @@ namespace RemoteControl
         public const byte ClipGet = 27;
         public const byte MicData = 28;        // 原始 PCM：48kHz、16-bit、單聲道
         public const byte MicStop = 29;
+        public const byte CamData = 38;        // JPEG：控制端的攝影機畫面（被控端當成一台攝影機，給會議軟體用）
+        public const byte CamStop = 39;
         public const byte CaretWatch = 31;     // bool：網頁版鍵盤打開時要求回報游標（插入點）位置
         public const byte KeyText = 30;        // string：直接輸入文字（Unicode，網頁版打字用，不經過輸入法）
 

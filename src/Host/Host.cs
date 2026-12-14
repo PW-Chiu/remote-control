@@ -1364,6 +1364,13 @@ namespace RemoteControl
                             CloseMic();
                             micFailed = false;
                             break;
+                        case Proto.CamData:
+                            HandleCam(m);
+                            break;
+                        case Proto.CamStop:
+                            CloseCam();
+                            camFailed = false;
+                            break;
                         case Proto.SyncTest:
                             {
                                 // 在主螢幕左上角閃＋嗶；告訴控制端方塊中心在畫面的哪裡
@@ -1414,6 +1421,7 @@ namespace RemoteControl
             catch (Exception) { }
             if (sound != null) { sound.Stop(); sound = null; }
             CloseMic();
+            CloseCam();
             running = false;
             if (upRecv != null) upRecv.Abort();
             FileSender ds = downSender;
@@ -1493,6 +1501,36 @@ namespace RemoteControl
             MicPlayer p = mic;
             mic = null;
             if (p != null) { p.Close(); DefaultMic.Restore(); }
+        }
+
+        // ---- 遠端攝影機：把控制端的畫面變成被控端上的一台攝影機 ----
+        CamFeed cam;
+        bool camFailed;
+
+        void HandleCam(byte[] m)
+        {
+            if (cam == null)
+            {
+                if (camFailed) return;
+                string err = CamFeed.Prepare();
+                string msg = err ?? L.T("攝影機畫面已送到被控端。請在會議軟體的攝影機選單選「", "Camera video is reaching the remote PC. In the meeting app, choose \"") + CamFeed.CameraName +
+                    L.T("」（會議網頁如果早就開著，重新整理一次才看得到）。", "\" as the camera (reload the meeting page if it was already open).");
+                ch.Send(Msg.Build(Proto.CamStatus, delegate (BinaryWriter w) { w.Write(err == null); w.Write(msg); }));
+                if (err != null) { camFailed = true; Log.Write("攝影機: " + err); return; }
+                cam = new CamFeed();
+                cam.Start();
+                Log.Write("控制端開啟攝影機");
+            }
+            cam.Push(m, 1);
+        }
+
+        void CloseCam()
+        {
+            CamFeed c = cam;
+            cam = null;
+            if (c == null) return;
+            c.Stop();
+            Log.Write("控制端關閉攝影機（收到 " + c.Frames + " 張，來不及處理丟掉 " + c.Dropped + " 張，壞掉 " + c.Bad + " 張）");
         }
 
         // ---- 檔案傳輸 ----

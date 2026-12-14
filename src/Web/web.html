@@ -112,6 +112,9 @@
   #menu, #toast { background:rgba(40,40,40,.62); -webkit-backdrop-filter:blur(30px) saturate(1.8); backdrop-filter:blur(30px) saturate(1.8);
     border:.5px solid rgba(255,255,255,.14); border-radius:24px; box-shadow:0 20px 60px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.1); }
   #toast { border-radius:999px; }
+  /* 自己的攝影機小畫面：左右相反，像照鏡子；手指碰它會穿過去，不擋操作 */
+  #selfView { position:fixed; left:calc(env(safe-area-inset-left) + 10px); bottom:calc(env(safe-area-inset-bottom) + 10px); width:112px; border-radius:12px;
+    z-index:6; pointer-events:none; transform:scaleX(-1); opacity:.92; box-shadow:0 2px 10px rgba(0,0,0,.5); background:#000; }
   .seg { background:rgba(118,118,128,.24); border-radius:999px; }
   .seg button { border-radius:999px; }
   .seg button.on { background:rgba(255,255,255,.9); color:#000; font-weight:600; }
@@ -199,6 +202,9 @@
     <select id="quality"><option value="35" data-en="Smooth">流暢</option><option value="55" data-en="Normal">一般</option><option value="75" data-en="Sharp">清晰</option><option value="90" data-en="Sharpest">最清晰</option></select></div>
   <div class="row"><span data-en="High quality mode">高畫質模式</span><input type="checkbox" id="hq" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="row"><span data-en="Privacy mode">隱私模式</span><input type="checkbox" id="privacy2" style="width:22px;height:22px;accent-color:var(--accent)"></div>
+  <div class="row"><span data-en="Remote sound">遠端聲音</span><input type="checkbox" id="snd" style="width:22px;height:22px;accent-color:var(--accent)"></div>
+  <div class="row"><span data-en="Microphone">麥克風</span><input type="checkbox" id="mic" style="width:22px;height:22px;accent-color:var(--accent)"></div>
+  <div class="row"><span data-en="Camera">攝影機</span><input type="checkbox" id="cam" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="btns">
     <button id="fit" data-en="Reset zoom">還原縮放</button>
     <button id="fs" data-en="Full screen">全螢幕</button>
@@ -230,7 +236,7 @@
 <script>
 'use strict';
 var $ = function (id) { return document.getElementById(id); };
-var P = { Ack: 20, Move: 21, Button: 22, Wheel: 23, Settings: 25 };
+var P = { Ack: 20, Move: 21, Button: 22, Wheel: 23, Settings: 25, Sound: 12, SoundWant: 35, MicData: 28, MicStop: 29, CamData: 38, CamStop: 39 };
 var store = {
   get: function (k, d) { try { var v = localStorage.getItem('rc.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
   set: function (k, v) { try { localStorage.setItem('rc.' + k, JSON.stringify(v)); } catch (e) {} }
@@ -259,8 +265,134 @@ function applyLang() {
 function toggleLang() { lang = lang === 'en' ? 'zh' : 'en'; store.set('lang', lang); applyLang(); }
 var prefs = {
   mode: store.get('mode', 'pad'), quality: store.get('quality', 55),
-  privacy: store.get('privacy', true), offOnExit: store.get('offOnExit', true), hq: store.get('hq', false)
+  privacy: store.get('privacy', true), offOnExit: store.get('offOnExit', true), hq: store.get('hq', false),
+  sound: store.get('sound', true)
 };
+
+// ---------- 遠端聲音：被控端送來 16 位元立體聲，一段 20 毫秒；排在上一段後面接著播 ----------
+// 先存 0.12 秒再開始播，網路忽快忽慢時才不會斷。積太多（比現在晚 0.5 秒以上）就先不收新的，聲音不會越來越慢。
+var snd = { ctx: null, next: 0 };
+function soundUnlock() {            // iPad 的瀏覽器要在「手指按下去」的當下才能開始播聲音：連線鈕、開關都會呼叫
+  if (!prefs.sound) return;
+  try {
+    if (!snd.ctx) { var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; snd.ctx = new AC(); }
+    if (snd.ctx.state !== 'running') snd.ctx.resume();
+  } catch (e) {}
+}
+function soundPlay(buf) {
+  var c = snd.ctx;
+  if (!prefs.sound || !c || c.state !== 'running' || buf.byteLength < 13) return;
+  var dv = new DataView(buf), rate = dv.getInt32(1, true), len = dv.getInt32(5, true), n = len >> 2;
+  if (n <= 0 || 9 + len > buf.byteLength || rate < 8000 || rate > 96000) return;
+  var ab = c.createBuffer(2, n, rate), l = ab.getChannelData(0), r = ab.getChannelData(1), p = 9;
+  for (var i = 0; i < n; i++, p += 4) { l[i] = dv.getInt16(p, true) / 32768; r[i] = dv.getInt16(p + 2, true) / 32768; }
+  var now = c.currentTime;
+  if (snd.next > now + 0.5) return;            // 積太多（網路停頓後一次湧進來）：這段不播，等前面的播完
+  if (snd.next < now + 0.02) snd.next = now + 0.12;
+  var s = c.createBufferSource();
+  s.buffer = ab; s.connect(c.destination); s.start(snd.next);
+  snd.next += n / rate;
+}
+function sendSoundWant() { send(P.SoundWant, function (w) { w.bool(prefs.sound); }); }
+
+// ---------- 麥克風和攝影機：把這台裝置的聲音和影像送到被控端，給那邊的會議軟體用 ----------
+// 瀏覽器只在 HTTPS 網頁（或本機）才允許使用。每次連線都要自己打開，不會記住，也不會自動開。
+var media = { mic: null, micSrc: null, micNode: null, cam: null, camTimer: 0, camVideo: null, camCanvas: null, camBusy: false };
+function mediaOk() {
+  if (window.isSecureContext !== false && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return true;
+  toast(T('瀏覽器只在 HTTPS 網址上才允許使用麥克風和攝影機。請在被控端右下角的圖示選「iPad 麥克風／攝影機（啟用 HTTPS 網址）」，再用它給的網址開啟。',
+          'Browsers only allow the microphone and camera on an HTTPS address. On the remote PC, choose "iPad microphone / camera (enable HTTPS address)" from the tray icon, then open the address it gives you.'), 10000);
+  return false;
+}
+function mediaErr(e, what) {
+  var denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+  toast(denied ? T('沒有取得' + what.zh + '的使用權限。請在瀏覽器的設定裡允許這個網站使用' + what.zh + '。', 'Permission for the ' + what.en + ' was not granted. Allow this site to use the ' + what.en + ' in the browser settings.')
+               : T('無法使用' + what.zh + '：', 'Cannot use the ' + what.en + ': ') + (e && (e.message || e.name) || ''), 7000);
+}
+function sendRaw(type, bytes) {
+  if (!ws || ws.readyState !== 1) return;
+  var a = new Uint8Array(1 + bytes.length); a[0] = type; a.set(bytes, 1);
+  ws.send(a.buffer);
+}
+
+// 麥克風：被控端要 48000 Hz、16 位元、單聲道。這台裝置的取樣率不一樣時，在這裡換算。
+function micStart() {
+  if (!mediaOk()) return Promise.resolve(false);
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { toast(T('這個瀏覽器不支援錄音', 'This browser cannot record audio'), 5000); return Promise.resolve(false); }
+  try { if (!snd.ctx) snd.ctx = new AC(); if (snd.ctx.state !== 'running') snd.ctx.resume(); } catch (e) {}
+  return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).then(function (st) {
+    if (!ws || !$('mic').checked) { st.getTracks().forEach(function (t) { t.stop(); }); return false; }
+    var c = snd.ctx, step = c.sampleRate / 48000, pos = 0, last = 0;
+    media.mic = st;
+    media.micSrc = c.createMediaStreamSource(st);
+    var node = media.micNode = c.createScriptProcessor(2048, 1, 1);
+    node.onaudioprocess = function (e) {
+      var inp = e.inputBuffer.getChannelData(0), len = inp.length;
+      var out = new Int16Array(Math.ceil(len / step) + 2), n = 0;
+      // pos 是「下一個要取的位置」，可以落在上一段的最後一點（-1）和這一段的第一點之間
+      while (pos < len - 1) {
+        var i = Math.floor(pos), f = pos - i, a = i < 0 ? last : inp[i], v = (a + (inp[i + 1] - a) * f) * 32767;
+        out[n++] = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+        pos += step;
+      }
+      pos -= len; last = inp[len - 1];
+      if (ws && ws.readyState === 1 && ws.bufferedAmount < 200000) sendRaw(P.MicData, new Uint8Array(out.buffer, 0, n * 2));   // 網路塞住時先不送，聲音才不會越來越慢
+    };
+    media.micSrc.connect(node); node.connect(c.destination);     // 要接到輸出才會開始處理；它自己不發出聲音
+    return true;
+  }, function (e) { mediaErr(e, { zh: '麥克風', en: 'microphone' }); return false; });
+}
+function micStop(tell) {
+  if (media.micNode) { try { media.micNode.disconnect(); media.micSrc.disconnect(); } catch (e) {} media.micNode.onaudioprocess = null; }
+  if (media.mic) media.mic.getTracks().forEach(function (t) { t.stop(); });
+  var was = !!media.mic;
+  media.mic = media.micSrc = media.micNode = null;
+  if (was && tell) send(P.MicStop);
+  if (!prefs.sound && snd.ctx) { try { snd.ctx.suspend(); } catch (e) {} }
+}
+
+// 攝影機：每秒約 15 張，縮到長邊 960，壓成 JPEG 送出。上一張還沒送完就跳過這一張。
+var CAM_MS = 66, CAM_MAX = 960, CAM_Q = 0.55;
+function camStart() {
+  if (!mediaOk()) return Promise.resolve(false);
+  return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 15, max: 30 } } }).then(function (st) {
+    if (!ws || !$('cam').checked) { st.getTracks().forEach(function (t) { t.stop(); }); return false; }
+    media.cam = st;
+    var v = media.camVideo = document.createElement('video');
+    v.id = 'selfView'; v.muted = true; v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', '');
+    v.srcObject = st;
+    document.body.appendChild(v);
+    var p = v.play(); if (p && p.catch) p.catch(function () {});
+    media.camCanvas = document.createElement('canvas');
+    media.camBusy = false;
+    media.camTimer = setInterval(camFrame, CAM_MS);
+    return true;
+  }, function (e) { mediaErr(e, { zh: '攝影機', en: 'camera' }); return false; });
+}
+function camFrame() {
+  var v = media.camVideo, cv = media.camCanvas;
+  if (!v || !v.videoWidth || media.camBusy || !ws || ws.readyState !== 1 || ws.bufferedAmount > 300000) return;
+  var sc = Math.min(1, CAM_MAX / Math.max(v.videoWidth, v.videoHeight)), w = Math.round(v.videoWidth * sc) & ~1, h = Math.round(v.videoHeight * sc) & ~1;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  cv.getContext('2d').drawImage(v, 0, 0, w, h);
+  media.camBusy = true;
+  var from = media.cam;
+  cv.toBlob(function (b) {
+    if (!b || media.cam !== from) { media.camBusy = false; return; }
+    var done = function (buf) { media.camBusy = false; if (media.cam === from) sendRaw(P.CamData, new Uint8Array(buf)); };
+    if (b.arrayBuffer) b.arrayBuffer().then(done, function () { media.camBusy = false; });
+    else { var fr = new FileReader(); fr.onload = function () { done(fr.result); }; fr.onerror = function () { media.camBusy = false; }; fr.readAsArrayBuffer(b); }
+  }, 'image/jpeg', CAM_Q);
+}
+function camStop(tell) {
+  clearInterval(media.camTimer);
+  if (media.cam) media.cam.getTracks().forEach(function (t) { t.stop(); });
+  if (media.camVideo) { media.camVideo.srcObject = null; if (media.camVideo.parentNode) media.camVideo.parentNode.removeChild(media.camVideo); }
+  var was = !!media.cam;
+  media.cam = media.camVideo = media.camCanvas = null; media.camBusy = false;
+  if (was && tell) send(P.CamStop);
+}
 
 var ws = null, W = 0, H = 0, ctx = null, chain = Promise.resolve(), wantClose = false;
 var view = { scale: 1, ox: 0, oy: 0, fit: 1, zoomed: false };
@@ -321,6 +453,7 @@ function connect() {
   store.set('privacy', prefs.privacy); store.set('offOnExit', prefs.offOnExit);
   Devices.setPw(dev.id, $('remember').checked ? pw : null);
   if (ws) drop();
+  soundUnlock();
   $('go').disabled = true; $('loginMsg').textContent = T('連線中…', 'Connecting...');
   var authed = false;
   wantClose = false;
@@ -341,6 +474,7 @@ function connect() {
       return;
     }
     var buf = e.data;
+    if (new Uint8Array(buf, 0, 1)[0] === P.Sound) { soundPlay(buf); return; }   // 聲音不排在畫面後面等，收到就播
     chain = chain.then(function () { if (ws === sock) return handle(buf); }).catch(function (err) { console.error(err); });
   };
   sock.onclose = function () {
@@ -388,10 +522,14 @@ function startSession() {
   setMode(prefs.mode);
   W = H = 0; view.zoomed = false; hostCur.known = false; rcur.width = 0;
   sendSettings();
+  $('snd').checked = prefs.sound;
+  $('mic').checked = $('cam').checked = false;
+  sendSoundWant();
   settle();
 }
 
 function endSession(msg) {
+  micStop(false); camStop(false); $('mic').checked = $('cam').checked = false;
   stage.style.display = 'none'; $('fab').style.display = 'none'; $('menu').style.display = 'none'; showSwitch(false);
   $('kbBtn').style.display = 'none'; kb.blur();
   $('login').style.display = 'flex';
@@ -506,6 +644,12 @@ function handle(buf) {
     var cx = r.i32(), cy = r.i32(), cw = r.i32(), chh = r.i32();
     caret = cw > 0 ? { x: cx, y: cy, w: cw, h: chh } : null;
     if (keys.style.display === 'flex') revealFocus(false);
+    return;
+  }
+  if (type === 5 || type === 13) {      // MicStatus / CamStatus：被控端說麥克風／攝影機有沒有接上
+    var ok5 = r.bool(), msg5 = r.str();
+    if (!ok5) { if (type === 5) { micStop(false); $('mic').checked = false; } else { camStop(false); $('cam').checked = false; } }
+    if (msg5) toast(msg5, ok5 ? 7000 : 10000);
     return;
   }
   if (type === 4) {                     // PrivacyStatus
@@ -787,6 +931,19 @@ $('quality').addEventListener('change', function () {
 });
 $('hq').addEventListener('change', function () {
   prefs.hq = $('hq').checked; store.set('hq', prefs.hq); sendSettings();
+});
+$('snd').addEventListener('change', function () {
+  prefs.sound = $('snd').checked; store.set('sound', prefs.sound);
+  if (prefs.sound) soundUnlock(); else if (snd.ctx && !media.mic) { try { snd.ctx.suspend(); } catch (e) {} }   // 麥克風也用同一個音訊裝置，開著時不能停
+  sendSoundWant();
+});
+$('mic').addEventListener('change', function () {
+  if (!$('mic').checked) { micStop(true); return; }
+  micStart().then(function (ok) { if (!ok) $('mic').checked = false; });
+});
+$('cam').addEventListener('change', function () {
+  if (!$('cam').checked) { camStop(true); return; }
+  camStart().then(function (ok) { if (!ok) $('cam').checked = false; });
 });
 $('privacy2').addEventListener('change', function () {
   prefs.privacy = $('privacy2').checked; store.set('privacy', prefs.privacy); $('privacy').checked = prefs.privacy; sendSettings();

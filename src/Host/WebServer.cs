@@ -117,6 +117,20 @@ namespace RemoteControl
                     if (hk == "sec-websocket-key") wsKey = headers[hk];
                 }
 
+                // 經過這台電腦上的 Tailscale（tailscale serve，給 iPad 的 HTTPS 網址用）轉進來時，連線看起來是本機：
+                // 真正的來源在 X-Forwarded-For 的最後一個位址。只有直接連線的是本機時才採用，外面的人沒辦法假造。
+                string fwd;
+                if (addr != null && IPAddress.IsLoopback(addr) && headers.TryGetValue("x-forwarded-for", out fwd))
+                {
+                    string lastHop = fwd.Substring(fwd.LastIndexOf(',') + 1).Trim();
+                    IPAddress real;
+                    if (IPAddress.TryParse(lastHop, out real))
+                    {
+                        if (real.IsIPv4MappedToIPv6) real = real.MapToIPv4();
+                        addr = real; ip = real.ToString();
+                    }
+                }
+
                 if (addr == null || !Allowed(addr))
                 {
                     Reply(ns, "403 Forbidden", "text/plain; charset=utf-8",
