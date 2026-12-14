@@ -450,6 +450,11 @@ namespace RemoteControl
         volatile int fpsLimit = 60;
         bool videoFailed;
         H264Encoder enc;
+        // 依網路自動調整位元率：控制端來不及收（2 張都還在途中、要等）表示網路塞住了，就降低位元率；
+        // 一段時間都很順、而且真的用到目前的量才慢慢調回去。不然畫面一下子全變（換場景、離開全螢幕）時單張太大，會卡一下
+        int kbpsLimit = int.MaxValue, kbpsNow, calmWins, rateLogs;
+        long adaptStart, adaptWaitMs, adaptBytes;
+        long statWaitMs, statMaxGap;
         int refreshLeft;
         long lastVideoMs;
         int outW, outH;
@@ -539,7 +544,11 @@ namespace RemoteControl
             statStart = 0;
             while (running)
             {
-                if (!credits.Wait(500)) continue;
+                long w0 = sw.ElapsedMilliseconds;
+                bool got = credits.Wait(500);
+                long waited = sw.ElapsedMilliseconds - w0;
+                adaptWaitMs += waited; statWaitMs += waited;
+                if (!got) continue;
                 while (running)
                 {
                     // DXGI 本身會等畫面變動；GDI 每次都要整張抓，最多 25 張/秒。有小變動留著沒送時也不用抓那麼勤
@@ -555,11 +564,53 @@ namespace RemoteControl
                     {
                         lock (bwLock) inflight.Enqueue(new long[] { sw.ElapsedMilliseconds, frame.Length });
                         ch.Send(frame);
-                        lastSend = sw.ElapsedMilliseconds;
+                        long sent = sw.ElapsedMilliseconds;
+                        // 畫面一直在動時，兩張之間最久隔多久（看得出有沒有卡一下）
+                        if (frame.Length > 64 && sent - lastSend < 3000) statMaxGap = Math.Max(statMaxGap, sent - lastSend);
+                        lastSend = sent;
+                        adaptBytes += frame.Length;
                         break;
                     }
                 }
+                if (sw.ElapsedMilliseconds - adaptStart >= 1000) AdaptBitrate(sw.ElapsedMilliseconds);
                 if (sw.ElapsedMilliseconds - statStart >= 10000) LogStats(sw.ElapsedMilliseconds);
+            }
+        }
+
+        int MaxKbps(int w, int h, bool nl)
+        {
+            // 高畫質模式：接近無損（1080p 最多約 60 Mbps；網路跟不上時自動降）
+            return nl ? Math.Min(150000, VideoKbps(w, h) * 3) : VideoKbps(w, h);
+        }
+
+        /// <summary>每秒看一次：等控制端回應的時間太多就降位元率，很順而且有用到才慢慢升回去。</summary>
+        void AdaptBitrate(long now)
+        {
+            long span = Math.Max(1, now - adaptStart);
+            double blocked = adaptWaitMs / (double)span;
+            long sentKbps = adaptBytes * 8 / span;      // bytes*8/ms = kbps
+            adaptStart = now; adaptWaitMs = 0; adaptBytes = 0;
+            if (enc == null) { calmWins = 0; return; }
+            int max = MaxKbps(enc.Width, enc.Height, enc.NearLossless), min = Math.Min(max, 4000);
+            int cur = kbpsNow;
+            int next = cur;
+            if (blocked > 0.15 && sentKbps > 0)
+            {
+                // 網路塞住：降到實際送得出去的量以下
+                next = (int)Math.Max(min, Math.Min(cur * 0.75, sentKbps * 0.85));
+                calmWins = 0;
+            }
+            else if (blocked < 0.03 && cur < max && sentKbps * 2 > cur)
+            {
+                if (++calmWins >= 3) { next = (int)Math.Min(max, cur * 1.15 + 500); calmWins = 0; }
+            }
+            else calmWins = 0;
+            if (next == cur) return;
+            kbpsLimit = next >= max ? int.MaxValue : next;
+            if (enc.SetBitrate(next))
+            {
+                kbpsNow = next;
+                if (rateLogs < 40) { rateLogs++; Log.Write("位元率：" + (next < cur ? "網路跟不上，降到 " : "網路順，升到 ") + next / 1000 + " Mbps（等網路 " + (int)(blocked * 100) + "%，實際送 " + sentKbps / 1000 + " Mbps）"); }
             }
         }
 
@@ -593,10 +644,11 @@ namespace RemoteControl
                     DisposeEncoder();
                     if ((W & 1) != 0 || (H & 1) != 0) throw new Exception(L.T("解析度不是偶數：", "Resolution is not even: ") + W + "x" + H);
                     Stopwatch ot = Stopwatch.StartNew();
-                    // 高畫質模式：接近無損（1080p 平均約 60 Mbps，有顆粒的影片會用到更多；區網才建議）
-                    int kbps = nl ? Math.Min(150000, VideoKbps(W, H) * 3) : VideoKbps(W, H);
+                    int max = MaxKbps(W, H, nl);
+                    int kbps = Math.Max(Math.Min(max, 4000), Math.Min(max, kbpsLimit));   // 之前量到網路跟不上：從那個量開始
                     enc = new H264Encoder(W, H, kbps, fpsLimit, nl);
-                    Log.Write("顯示卡串流：" + enc.Name + "，" + W + "x" + H + "，上限 " + fpsLimit + " fps，" + (nl ? "接近無損 " + kbps / 1000 + " Mbps" + (enc.MaxQpOk ? "" : "（不支援品質下限）") : kbps / 1000 + " Mbps") + "（開啟 " + ot.ElapsedMilliseconds + " ms）");
+                    kbpsNow = kbps; calmWins = 0;
+                    Log.Write("顯示卡串流：" + enc.Name + "，" + W + "x" + H + "，上限 " + fpsLimit + " fps，" + (nl ? "接近無損 " : "") + kbps / 1000 + " Mbps" + (kbps < max ? "（最多 " + max / 1000 + "）" : "") + "（開啟 " + ot.ElapsedMilliseconds + " ms）");
                     SendVideoStatus(true, enc.Name);
                 }
                 else if (full) enc.ForceKeyFrame();
@@ -654,11 +706,13 @@ namespace RemoteControl
             long secs = Math.Max(1, (now - statStart) / 1000);
             if (statFrames > 0)
                 Log.Write("效能: " + statMode + " " + statFrames / secs + " 張/秒, " + statBytes / 1024 / secs + " KB/秒, 擷取平均 " +
-                    (statCaps > 0 ? statCapMs / statCaps : 0) + " ms, 壓縮平均 " + statEncMs / statFrames + " ms");
+                    (statCaps > 0 ? statCapMs / statCaps : 0) + " ms, 壓縮平均 " + statEncMs / statFrames + " ms, 等網路 " + statWaitMs * 100 / Math.Max(1, now - statStart) +
+                    "%, 最久 " + statMaxGap + " ms 沒更新" + (enc != null ? ", 位元率 " + kbpsNow / 1000 + " Mbps" : ""));
             WriteNetLog(now, secs);
             if (statFrames > 0 && bwEst > 0)
                 Log.Write("網路: 估計 " + (int)(bwEst / 1024) + " KB/秒, 來回 " + (rttMin < double.MaxValue ? (int)rttMin : -1) + " ms, 解析度 " + (div == 1 ? "原始" : "一半"));
             statStart = now; statFrames = statBytes = statCapMs = statEncMs = statCaps = 0;
+            statWaitMs = statMaxGap = 0;
         }
 
         void WriteNetLog(long now, long secs)

@@ -199,7 +199,7 @@ namespace RemoteControl
 
     class ConnectForm : Form, IGlassBackdrop
     {
-        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); Theme.Roundify(this); base.OnLoad(e); }
+        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); Theme.Roundify(this); Glass.KeepRepainted(this); base.OnLoad(e); }
 
         const int DesignW = 440, DesignH = 500;
         readonly SegmentedSwitch mode;
@@ -561,8 +561,8 @@ namespace RemoteControl
         {
             hqBtn.Checked = highQuality;
             hqBtn.Text = highQuality ? L.T("☑ 高畫質模式", "☑ High quality mode") : L.T("☐ 高畫質模式", "☐ High quality mode");
-            hqBtn.ToolTipText = L.T("勾選後：顯示卡串流改成接近無損（1080p 約 30～100 Mbps，建議只在同一個區網用）；一般方式下移動中的畫面也是清晰的、網路慢也不降解析度。網路不好時請取消勾選。",
-                "When on: GPU streaming becomes near lossless (about 30-100 Mbps at 1080p; best on the same local network); in the normal way moving content stays sharp and resolution is never lowered. Turn it off on a poor network.");
+            hqBtn.ToolTipText = L.T("勾選後：顯示卡串流改成接近無損（1080p 最多約 60 Mbps，網路跟不上時自動降低）；一般方式下移動中的畫面也是清晰的、網路慢也不降解析度。網路不好時請取消勾選。",
+                "When on: GPU streaming becomes near lossless (up to about 60 Mbps at 1080p, lowered automatically when the network cannot keep up); in the normal way moving content stays sharp and resolution is never lowered. Turn it off on a poor network.");
         }
 
         // ---- 麥克風：把這台的麥克風聲音即時送到遠端（遠端需安裝 VB-Audio Virtual Cable） ----

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -82,6 +82,28 @@ namespace RemoteControl
             using (GraphicsPath ip = Theme.Round(ir, Math.Max(1, radius - 1)))
             using (LinearGradientBrush rb = new LinearGradientBrush(new RectangleF(ir.X, ir.Y - 1, ir.Width, ir.Height + 2), Color.FromArgb(235, 255, 255, 255), Color.FromArgb(60, 255, 255, 255), 90f))
             using (Pen rim = new Pen(rb, 1.2f)) g.DrawPath(rim, ip);
+        }
+
+        /// <summary>
+        /// 螢幕解析度 / 縮放改變（例如被遠端連線時自動配合解析度，斷線後再改回來）或視窗大小改變時，整個視窗連同上面的控制項重畫。
+        /// 背景是依整個視窗大小畫的，只重畫一部分會拼出好幾塊對不齊的玻璃卡片（破圖）。
+        /// </summary>
+        public static void KeepRepainted(Form f)
+        {
+            f.SizeChanged += delegate { f.Invalidate(true); };
+            EventHandler onDisplay = delegate
+            {
+                // 換解析度時會連續變好幾次：等一下再重畫，最後再補一次
+                foreach (int ms in new int[] { 200, 1500 })
+                {
+                    Timer t = new Timer();
+                    t.Interval = ms;
+                    t.Tick += delegate { t.Stop(); t.Dispose(); if (!f.IsDisposed) f.Invalidate(true); };
+                    t.Start();
+                }
+            };
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += onDisplay;
+            f.FormClosed += delegate { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= onDisplay; };
         }
 
         /// <summary>讓子控制項畫出它後面那塊視窗背景（如果視窗是玻璃背景）。</summary>

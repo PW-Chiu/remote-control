@@ -246,6 +246,7 @@ namespace RemoteControl
         {
             Dpi.FitForm(this, new SizeF(9F, 20F));
             Theme.Roundify(this);
+            Glass.KeepRepainted(this);
             foreach (Control c in Controls)
                 if (c is Label && c != status) { c.BackColor = Color.Transparent; c.ForeColor = Glass.Muted; }
             status.BackColor = Color.Transparent;

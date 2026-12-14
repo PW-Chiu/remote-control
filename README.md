@@ -290,12 +290,12 @@ On the iPad web client, tap "**Linux (SSH)**" on the sign-in screen or in the â˜
 - **GPU display**: the Windows client scales (high-quality cubic) and shows the picture with Direct2D on the GPU and uploads only the changed areas, so the CPU does no scaling; it falls back to the normal way when unsupported.
 - **Max 30 / 60 fps** (client toolbar): choose 30 on a slower network or PC for steadier playback; GPU streaming uses the same rate.
 - `network.log` records decode and display time and display rate; `host.log` records the encoder used and the fps limit.
-- **High quality mode** (client toolbar or iPad menu): GPU streaming becomes near lossless (about 30-100 Mbps at 1080p; best on the same local network); in the normal way, no blurry first pass, quality at least 90, and no lower resolution on slow networks.
+- **High quality mode** (client toolbar or iPad menu): GPU streaming becomes near lossless (up to about 60 Mbps at 1080p; the host lowers the bitrate by itself when the network cannot keep up, so the picture does not stall); in the normal way, no blurry first pass, quality at least 90, and no lower resolution on slow networks.
 - Screen capture uses DXGI Desktop Duplication, so an unchanged screen costs almost no CPU; GDI is used as a fallback.
 - Large changes are sent at lower quality first, then refined about 0.15 s after things stop moving.
 - The client draws the mouse pointer itself, so pointer movement does not wait for screen updates.
 - **Automatic lower resolution on slow networks**: the host estimates network speed; when it is too slow (e.g. Tailscale relayed through DERP) it sends half-width/half-height frames, and switches back on LAN or when the network gets faster.
-- Performance stats are written to the host's `host.log` every 10 seconds.
+- Performance stats are written to the host's `host.log` every 10 seconds, including how long the host waited for the network and the longest gap between two frames (a stall).
 - Check whether Tailscale is direct: `tailscale ping <other IP>` â€” `via DERP(...)` means relayed (slower).
 - After updating the host, update RCClient to the same version too.
 - **Small animations are sent less often**: after 1 second without input, when only a small area is changing (spinners, timers), at most 5 frames per second are sent. Input or a large change restores full speed. To adjust it, add `IdleFps=10` (frames per second) to `host.ini` on the host, or `IdleFps=0` for no limit, then restart RCHost.

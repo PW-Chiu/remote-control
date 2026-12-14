@@ -13,7 +13,7 @@ namespace RemoteControl
     {
         protected override void OnLoad(EventArgs e)
         {
-            Dpi.FitForm(this, new SizeF(9F, 20F)); Theme.Roundify(this); ArgVisibility();
+            Dpi.FitForm(this, new SizeF(9F, 20F)); Theme.Roundify(this); Glass.KeepRepainted(this); ArgVisibility();
             foreach (Control c in Controls) if (c is Label) { c.BackColor = Color.Transparent; if (c != state) c.ForeColor = c == hint ? Glass.Muted : Glass.Foreground; }
             base.OnLoad(e);
         }

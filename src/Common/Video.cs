@@ -280,7 +280,7 @@ namespace RemoteControl
         public static int RateMode = 2, Quality = -1, Qp = -1, MinQp = -1, MaxQp = -1;
 
         public bool MaxQpOk;
-        /// <summary>接近無損：限制最大量化參數，細節不會被壓掉（流量會變大）。</summary>
+        /// <summary>接近無損（高畫質模式）：用很高的位元率，實際多少由被控端依網路調整。</summary>
         public readonly bool NearLossless;
 
         public H264Encoder(int w, int h, int kbps, int fps) : this(w, h, kbps, fps, false) { }
@@ -345,8 +345,8 @@ namespace RemoteControl
             if (Quality >= 0) MF.CodecSet(codec, MF.CODECAPI_AVEncCommonQuality, (uint)Quality, false);
             if (Qp >= 0) { MF.CodecSet(codec, MF.CODECAPI_AVEncVideoEncodeQP, (uint)Qp, false); }
             if (MinQp >= 0) MF.CodecSet(codec, MF.CODECAPI_AVEncVideoMinQP, (uint)MinQp, false);
-            int maxQp = MaxQp >= 0 ? MaxQp : NearLossless ? 20 : -1;
-            if (maxQp >= 0) MaxQpOk = MF.CodecSet(codec, MF.CODECAPI_AVEncVideoMaxQP, (uint)maxQp, false);
+            // 接近無損只靠高位元率，不鎖最大量化參數：鎖住的話網路跟不上時位元率降不下來，單張太大會卡（實測 Quick Sync 中途也改不動）
+            if (MaxQp >= 0) MaxQpOk = MF.CodecSet(codec, MF.CODECAPI_AVEncVideoMaxQP, (uint)MaxQp, false);
             MF.CodecSet(codec, MF.CODECAPI_AVEncMPVGOPSize, 0xFFFFFFFF, false);
 
             IntPtr outType = MF.VideoType(MF.MFVideoFormat_H264, w, h, Fps);
@@ -366,6 +366,12 @@ namespace RemoteControl
 
         /// <summary>要求下一張是關鍵畫格（控制端可以從這張開始解）。</summary>
         public void ForceKeyFrame() { MF.CodecSet(codec, MF.CODECAPI_AVEncVideoForceKeyFrame, 1, false); }
+
+        /// <summary>編碼中途改平均位元率（kbps）。回傳編碼器是否接受。</summary>
+        public bool SetBitrate(int kbps)
+        {
+            return codec != IntPtr.Zero && MF.CodecSet(codec, MF.CODECAPI_AVEncCommonMeanBitRate, (uint)kbps * 1000, false);
+        }
 
         /// <summary>壓一張畫面（BGRA，Width×Height）。回傳壓好的 H.264（Annex B）；硬體還沒吐出來時回傳 null（下次一起拿）。</summary>
         public byte[] Encode(int[] bgra)
