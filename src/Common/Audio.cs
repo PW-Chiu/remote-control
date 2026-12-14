@@ -273,6 +273,7 @@ namespace RemoteControl
         /// <summary>播完沒得播（聲音斷掉）的次數</summary>
         public int Underruns;
         bool playing;
+        double errAvg;      // 排著的量比目標少多少（平均，毫秒）
         int lastFix = Environment.TickCount - 10000;   // 上次丟掉或重複一小段的時間（不要太常做，聽起來會一直斷斷續續）
 
         public void Write(int sampleRate, byte[] pcm) { Write(sampleRate, pcm, 100); }
@@ -299,6 +300,7 @@ namespace RemoteControl
                 if (queued == 0)
                 {
                     if (playing) { playing = false; Underruns++; }
+                    errAvg = 0;
                     // 沒有在播（剛開始或網路停頓過）：先存到目標的量
                     pre.Write(pcm, 0, pcm.Length);
                     if (pre.Length * 1000L / bytesPerSec < targetMs) return;
@@ -309,18 +311,30 @@ namespace RemoteControl
                     return;
                 }
                 int pcmMs = (int)(pcm.Length * 1000L / bytesPerSec);
-                bool canFix = Environment.TickCount - lastFix > 1000;
-                if (QueuedMs > targetMs + 40 && canFix) { lastFix = Environment.TickCount; return; }   // 聲音比畫面慢太多：丟掉這段
-                if (QueuedMs > targetMs + 120) return;   // 差很多（例如網路停頓後一次湧進來）：每段都丟，很快對回來
+                if (QueuedMs > targetMs + 120) { errAvg = 0; return; }   // 差很多（例如網路停頓後一次湧進來）：每段都丟，很快對回來
                 if (QueuedMs + pcmMs < targetMs - 120)
                 {
                     // 要多等很多（例如畫面開始緩衝）：先插一段靜音，一次對齊
                     int gap = (int)((long)(targetMs - QueuedMs - pcmMs) * bytesPerSec / 1000) & ~3;
                     byte[] z = new byte[Math.Min(gap, SlotBytes * 8)];
                     for (int o = 0; o < z.Length; o += SlotBytes) Queue(z, o, Math.Min(SlotBytes, z.Length - o));
+                    errAvg = 0;
+                    Queue(pcm, 0, pcm.Length);
+                    return;
                 }
-                Queue(pcm, 0, pcm.Length);
-                if (QueuedMs + pcmMs < targetMs - 40 && canFix) { lastFix = Environment.TickCount; Queue(pcm, 0, pcm.Length); }   // 聲音比畫面快太多：這段多播一次
+                // 小落差：排著的量是一段一段算的，單看一次會差到 20 ms，所以看平均。平均差超過 12 ms 就修掉那麼多
+                // （少播或多播這一段的一小部分），最多每半秒一次。以前要差到 40 ms 才修，聲音可以一直比畫面快或慢 30 多毫秒
+                errAvg += (targetMs - (QueuedMs + pcmMs) - errAvg) * 0.1;
+                int skip = 0, extra = 0;
+                if (Math.Abs(errAvg) > 12 && Environment.TickCount - lastFix > 500)
+                {
+                    int fixBytes = (int)(Math.Min(Math.Abs(errAvg), pcmMs) * bytesPerSec / 1000) & ~3;
+                    if (errAvg < 0) skip = fixBytes; else extra = fixBytes;
+                    lastFix = Environment.TickCount;
+                    errAvg = 0;
+                }
+                if (skip < pcm.Length) Queue(pcm, skip, pcm.Length - skip);
+                if (extra > 0) Queue(pcm, pcm.Length - extra, extra);   // 聲音比畫面快：最後一小段多播一次
             }
         }
 
