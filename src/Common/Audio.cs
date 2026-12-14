@@ -322,11 +322,11 @@ namespace RemoteControl
                     Queue(pcm, 0, pcm.Length);
                     return;
                 }
-                // 小落差：排著的量是一段一段算的，單看一次會差到 20 ms，所以看平均。平均差超過 12 ms 就修掉那麼多
+                // 小落差：排著的量是一段一段算的，單看一次會差到 20 ms，所以看平均。平均差超過 8 ms 就修掉那麼多
                 // （少播或多播這一段的一小部分），最多每半秒一次。以前要差到 40 ms 才修，聲音可以一直比畫面快或慢 30 多毫秒
                 errAvg += (targetMs - (QueuedMs + pcmMs) - errAvg) * 0.1;
                 int skip = 0, extra = 0;
-                if (Math.Abs(errAvg) > 12 && Environment.TickCount - lastFix > 500)
+                if (Math.Abs(errAvg) > 8 && Environment.TickCount - lastFix > 500)
                 {
                     int fixBytes = (int)(Math.Min(Math.Abs(errAvg), pcmMs) * bytesPerSec / 1000) & ~3;
                     if (errAvg < 0) skip = fixBytes; else extra = fixBytes;

@@ -2136,7 +2136,11 @@ namespace RemoteControl
                                         double want = Math.Min(vl + 150, Math.Max(vl, arriveHigh + 30 + soundDeviceMs));
                                         // 要加大時快（避免聲音斷掉），要縮小時慢（避免一直調整）
                                         soundTotal = double.IsNaN(soundTotal) || Math.Abs(want - soundTotal) > 1000 ? want : soundTotal + (want - soundTotal) * (want > soundTotal ? 0.2 : 0.01);
-                                        soundPlayer.Write(rate, pcm, (int)(soundTotal - arrive - soundDeviceMs) + soundOffset);
+                                        // 這一段的開頭會在「現在 + 排在它前面的量 - 一段 + soundDeviceMs」從喇叭出來
+                                        // （soundDeviceMs 是用這個算法量出來的）。播放器維持的是「前面的量 + 這一段」，
+                                        // 所以目標要多加兩段。以前沒加，聲音一直比畫面早兩段（約 40 ms）
+                                        int chunkMs = (int)(pcm.Length * 1000L / (rate * 4));
+                                        soundPlayer.Write(rate, pcm, (int)(soundTotal - arrive - soundDeviceMs) + 2 * chunkMs + soundOffset);
                                         if (syncUntil > 0 && nowMs < syncUntil)
                                         {
                                             int on = SyncProbe.BeepOnset(pcm, rate);
@@ -2149,7 +2153,7 @@ namespace RemoteControl
                                                 syncLastBeep = sndTs;
                                             }
                                         }
-                                        Interlocked.Add(ref syncSum, (long)(arrive + soundPlayer.QueuedMs + soundDeviceMs - vl));
+                                        Interlocked.Add(ref syncSum, (long)(arrive + soundPlayer.QueuedMs - chunkMs + soundDeviceMs - vl));
                                         Interlocked.Increment(ref syncN);
                                     }
                                     else soundPlayer.Write(rate, pcm);
