@@ -237,6 +237,9 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 ## Smooth mode (watching video)
 - While the picture keeps moving and you have not touched the mouse or keyboard for 2 seconds, RCClient buffers about 0.1–0.3 s of picture and plays it at an even pace, so scene changes do not stutter and sound stays in sync. Any mouse or key input goes back to real time at once. Switch it with "Smooth: AUTO/OFF" in the toolbar (on by default).
 
+## Sound and picture sync test
+- "Network log → Test sound and picture sync" makes the host flash a white square and beep 12 times. RCClient measures when each flash and beep is played on your PC and shows how many milliseconds apart they are. The delay of your own screen and speakers cannot be measured: if the flash and beep still do not match for you, adjust "Network log → Sound correction" in 20 ms steps.
+
 ## Remote sound
 - Whatever the remote PC plays (video, music, system sounds) is played on the client's speakers. It is on by default; use "Remote sound: ON/OFF" in the RCClient toolbar. Uses about 1.5 Mbps while sound is playing, nothing when silent. Nothing to install.
 

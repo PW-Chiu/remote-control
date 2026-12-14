@@ -463,6 +463,8 @@ namespace RemoteControl
         long adaptStart, adaptWaitMs, adaptBytes;
         long statWaitMs, statMaxGap, statMaxWork;
         int statHeld;       // 小變動留著沒送的次數
+        long frameTs;       // 這次擷取到的畫面出現在螢幕上的時間（0 = 不知道）
+        readonly SyncTester syncTest = new SyncTester();
         int missedSeen;     // DXGI 漏掉的張數（上次統計時）
         int refreshLeft;
         long lastVideoMs;
@@ -589,7 +591,8 @@ namespace RemoteControl
                     if (wait > 0) Thread.Sleep((int)wait);
                     lastCapture = sw.ElapsedMilliseconds;
                     byte[] frame = Capture(sw.ElapsedMilliseconds);
-                    long took = sw.ElapsedMilliseconds - lastCapture;   // 擷取＋壓縮這張花多久
+                    DxgiCapture dq = dx;
+                    long took = sw.ElapsedMilliseconds - lastCapture - (dq != null && frame != null ? dq.WaitedMs : 0);   // 擷取＋壓縮這張花多久（不含等新畫面）
                     if (frame != null && took > statMaxWork) statMaxWork = took;
                     if (frame == null && sw.ElapsedMilliseconds - lastSend >= KeepAliveMs)
                         frame = Msg.Build(Proto.Frame, delegate (BinaryWriter w) { w.Write(0); });
@@ -744,7 +747,7 @@ namespace RemoteControl
             {
                 w.Write(Proto.Video);
                 w.Write(W); w.Write(H); w.Write(data.Length); w.Write(data);
-                w.Write(now);       // 擷取時間（控制端拿來對齊聲音；舊版控制端會忽略後面多的資料）
+                w.Write(frameTs > 0 ? frameTs : now);       // 擷取時間（控制端拿來對齊聲音；舊版控制端會忽略後面多的資料）
                 w.Flush();
                 statFrames++;
                 statBytes += ms.Length;
@@ -913,6 +916,7 @@ namespace RemoteControl
 
         byte[] Capture(long now)
         {
+            frameTs = 0;
             Rectangle vs = SystemInformation.VirtualScreen;
             int nd = vs.Width >= 1600 ? wantDiv : 1;
             bool vsChanged = cur == null || vs != screen;
@@ -963,7 +967,14 @@ namespace RemoteControl
             {
                 try
                 {
-                    if (dx.Capture(fullBuf, 50)) { changed = true; lastDxFrame = now; probe = false; dxWinFrames++; }
+                    if (dx.Capture(fullBuf, 50))
+                    {
+                        changed = true; lastDxFrame = now; probe = false; dxWinFrames++;
+                        // 這張畫面真正出現在螢幕上的時間（不是開始等的時間：等新畫面平均就要 20 多毫秒，而且每張不一樣）
+                        long age = Stopwatch.IsHighResolution ? (Stopwatch.GetTimestamp() - dx.LastPresentQpc) * 1000 / Stopwatch.Frequency : -1;
+                        frameTs = age >= 0 && age < 500 ? Math.Max(1, clock.ElapsedMilliseconds - age) : 0;
+                        if (syncTest.Active) syncTest.NoteFrame(fullBuf, frameTs > 0 ? frameTs : clock.ElapsedMilliseconds);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -1062,7 +1073,7 @@ namespace RemoteControl
                 // 沒有操作、只有一小塊在動：時間還沒到就先留著。有操作或大範圍變動會立刻送
                 // 影片在播（平順模式、或 2 秒內整個畫面變過）時不留：轉場淡入淡出、暗的場景只有一小塊在變，
                 // 留著就會變成每秒 5 張，看起來卡一下、像閃了一下
-                bool playing = smoothExtra > 0 || now - lastBig < 2000;
+                bool playing = smoothExtra > 0 || now - lastBig < 2000 || syncTest.Active;
                 held = !full && !probe && !playing && rects.Count > 0 && IdleFrameMs > 0 && now - lastDiffSend < IdleFrameMs &&
                     now - Interlocked.Read(ref lastInputMs) > CalmAfterMs && area * SmallAreaDiv < (long)W * H;
                 if (held) statHeld++;
@@ -1353,6 +1364,19 @@ namespace RemoteControl
                             CloseMic();
                             micFailed = false;
                             break;
+                        case Proto.SyncTest:
+                            {
+                                // 在主螢幕左上角閃＋嗶；告訴控制端方塊中心在畫面的哪裡
+                                Rectangle ps = Screen.PrimaryScreen.Bounds, vs2 = screen;
+                                int cx = ps.X - vs2.X + SyncProbe.Box / 2, cy = ps.Y - vs2.Y + SyncProbe.Box / 2;
+                                if (vs2.Width > 0 && cx < vs2.Width && cy < vs2.Height && syncTest.Start(ps, cy * vs2.Width + cx))
+                                {
+                                    Log.Write("同步測試開始");
+                                    int d = Math.Max(1, div);
+                                    ch.Send(Msg.Build(Proto.SyncTest, delegate (BinaryWriter w) { w.Write(cx / d); w.Write(cy / d); }));
+                                }
+                                break;
+                            }
                         case Proto.Smooth:
                             {
                                 bool on = r.ReadBoolean();
@@ -1375,6 +1399,7 @@ namespace RemoteControl
                                         if (!running) return;
                                         // 這段聲音從被控端喇叭出來的時間（跟畫面同一個時鐘）：開始錄的時間 + 喇叭延遲
                                         long ts = clock.ElapsedMilliseconds - pcm.Length * 1000L / (rate * 4) + lc.OutputLatencyMs;
+                                        if (syncTest.Active) syncTest.NoteSound(pcm, rate, ts);
                                         try { ch.Send(Msg.Build(Proto.Sound, delegate (BinaryWriter w) { w.Write(rate); w.Write(pcm.Length); w.Write(pcm); w.Write(ts); })); } catch { }
                                     }, delegate (string msg) { Log.Write("遠端聲音: " + msg); });
                                     sound = lc;

@@ -131,6 +131,15 @@ namespace RemoteControl
             set { try { File.WriteAllText(SmoothPath, value ? "1" : "0"); } catch { } }
         }
 
+        static string SoundOffsetPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "sound-offset.txt"); } }
+
+        /// <summary>聲音校正：聲音再晚（正）或再早（負）幾毫秒播，補螢幕和喇叭本身量不到的延遲</summary>
+        public static int SoundOffset
+        {
+            get { try { int v; return File.Exists(SoundOffsetPath) && int.TryParse(File.ReadAllText(SoundOffsetPath).Trim(), out v) ? Math.Max(-300, Math.Min(300, v)) : 0; } catch { return 0; } }
+            set { try { File.WriteAllText(SoundOffsetPath, value.ToString()); } catch { } }
+        }
+
         static string SoundPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "remote-sound.txt"); } }
 
         /// <summary>播放遠端的聲音（記住上次的選擇；預設開）</summary>
@@ -506,6 +515,14 @@ namespace RemoteControl
         double soundTotal = double.NaN;     // 聲音從被控端到喇叭的目標延遲（平滑過，避免一直調整）
         double arriveHigh = double.NaN;     // 最近聲音送到這台最慢要多久（網路忽快忽慢時，緩衝至少要蓋過這個）
         const int SoundDeviceMs = 40;       // 喇叭本身的延遲（估計）
+        volatile int soundOffset = ClientSettings.SoundOffset;   // 聲音校正（使用者設定）
+        ToolStripMenuItem offsetMenu;
+        // 同步測試：被控端閃一下＋嗶一聲，這裡記下每次「閃」和「嗶」在被控端的時間、和在這台播出來的時間
+        readonly object syncLock = new object();
+        long syncUntil = -1, syncLastBeep = -100000;
+        int syncX, syncY;
+        bool syncLit, syncAsked;
+        readonly List<long[]> syncFlashes = new List<long[]>(), syncBeeps = new List<long[]>();
 
         static bool HasTime(BinaryReader r) { return r.BaseStream.Length - r.BaseStream.Position >= 8; }
 
@@ -534,6 +551,88 @@ namespace RemoteControl
             string sync = sn > 0 ? ", 聲音比畫面" + (ss / sn >= 0 ? "慢 " : "快 ") + Math.Abs(ss / sn) + " ms（聲音緩衝 " + soundPlayer.QueuedMs + " ms，聲音斷 " + un + " 次）" : "";
             return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 最久 {7} ms 沒新畫面, 解碼 {2} ms, 顯示 {3:0.0} 次/秒 {4} ms, {5}, 上限 {6} fps{8}",
                 d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0, pc / secs, pc > 0 ? pm / pc : 0, mode, fpsLimit, gap, smooth + sync);
+        }
+
+        void SetSoundOffset(int ms)
+        {
+            ms = Math.Max(-300, Math.Min(300, ms));
+            if (ms != soundOffset) { soundOffset = ms; ClientSettings.SoundOffset = ms; NetLog.Write("控制端：聲音校正改成 " + (ms > 0 ? "+" : "") + ms + " ms"); }
+            if (offsetMenu != null) offsetMenu.Text = L.T("聲音校正：", "Sound correction: ") + (ms > 0 ? "+" : "") + ms + " ms";
+        }
+
+        /// <summary>請被控端閃一下＋嗶一聲（12 次），量出這台播出來時聲音和畫面差多少。</summary>
+        void StartSyncTest()
+        {
+            if (syncAsked) return;
+            if (!videoOn || !soundWanted)
+            {
+                MessageBox.Show(this, L.T("同步測試要先開啟「顯示卡串流」和「遠端聲音」。", "The sync test needs GPU streaming and remote sound turned on."), L.T("同步測試", "Sync test"));
+                return;
+            }
+            syncAsked = true;
+            syncUntil = -1;
+            try { ch.Send(new byte[] { Proto.SyncTest }); } catch { }
+            NetLog.Write("控制端：開始同步測試");
+            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+            t.Interval = SyncProbe.Flashes * 1000 + 3500;
+            t.Tick += delegate { t.Stop(); t.Dispose(); syncAsked = false; if (!closing && !IsDisposed) FinishSyncTest(); };
+            t.Start();
+        }
+
+        static long Median(List<long> v) { v.Sort(); return v.Count == 0 ? 0 : v[v.Count / 2]; }
+
+        void FinishSyncTest()
+        {
+            string title = L.T("同步測試", "Sync test");
+            if (syncUntil < 0)
+            {
+                MessageBox.Show(this, L.T("被控端沒有回應。請把被控端更新到 v1.7.3 以上。", "The host did not answer. Update the host to v1.7.3 or later."), title);
+                return;
+            }
+            syncUntil = -1;
+            List<long> live = new List<long>(), smooth = new List<long>(), src = new List<long>();
+            int nf, nb;
+            lock (syncLock)
+            {
+                nf = syncFlashes.Count; nb = syncBeeps.Count;
+                foreach (long[] f in syncFlashes)
+                {
+                    long[] best = null;
+                    foreach (long[] b in syncBeeps) if (best == null || Math.Abs(b[0] - f[0]) < Math.Abs(best[0] - f[0])) best = b;
+                    if (best == null || Math.Abs(best[0] - f[0]) > 500) continue;
+                    long atSource = f[0] - best[0];             // 被控端：閃比嗶晚多少
+                    long here = f[1] - best[1];                 // 這台：閃比嗶晚多少
+                    src.Add(atSource);
+                    (f[2] != 0 ? smooth : live).Add(here - atSource);   // 傳過來之後多出來的落差
+                }
+            }
+            NetLog.Write("控制端：同步測試 看到閃 " + nf + " 次、聽到嗶 " + nb + " 次；畫面比聲音晚（ms）即時 [" + string.Join(", ", live) + "]，平順 [" + string.Join(", ", smooth) + "]；被控端本身 [" + string.Join(", ", src) + "]；聲音校正 " + soundOffset + " ms");
+            if (live.Count + smooth.Count == 0)
+            {
+                MessageBox.Show(this, nf == 0
+                    ? L.T("沒有看到白色方塊閃。", "The white flash was not seen.")
+                    : L.T("看到了閃，但沒有聽到嗶聲。被控端可能是靜音，或音量太小。", "The flash was seen but no beep was heard. The host may be muted or too quiet."), title);
+                return;
+            }
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            foreach (bool sm in new bool[] { false, true })
+            {
+                List<long> v = sm ? smooth : live;
+                if (v.Count == 0) continue;
+                long lo = long.MaxValue, hi = long.MinValue;
+                foreach (long x in v) { lo = Math.Min(lo, x); hi = Math.Max(hi, x); }
+                long m = Median(v);
+                sb.AppendLine((sm ? L.T("平順模式", "Smooth mode") : L.T("即時模式", "Real time")) + L.T("（" + v.Count + " 次）：", " (" + v.Count + " times): ") +
+                    (m == 0 ? L.T("聲音和畫面對齊", "sound and picture match")
+                        : m > 0 ? L.T("畫面比聲音晚 " + m + " ms", "picture is " + m + " ms later than sound")
+                        : L.T("聲音比畫面晚 " + (-m) + " ms", "sound is " + (-m) + " ms later than picture")) +
+                    L.T("（每次在 " + lo + "～" + hi + " 之間；正的是畫面晚）", " (each time between " + lo + " and " + hi + "; positive = picture later)"));
+            }
+            sb.AppendLine();
+            sb.AppendLine(L.T("這是程式量得到的部分。螢幕和喇叭本身的延遲量不到：如果你看到的閃和聽到的嗶沒對上，用「網路紀錄 → 聲音校正」調整，再測一次。",
+                "This is what the program can measure. It cannot measure the delay of the screen and speakers themselves: if the flash and the beep still do not match for you, change \"Network log → Sound correction\" and test again."));
+            if (soundOffset != 0) sb.AppendLine(L.T("（目前的聲音校正 " + soundOffset + " ms 已經算在上面的數字裡。）", "(The current sound correction of " + soundOffset + " ms is included in the numbers above.)"));
+            MessageBox.Show(this, sb.ToString(), title);
         }
 
         void MarkSlow(object s, EventArgs e)
@@ -893,6 +992,14 @@ namespace RemoteControl
             ToolStripDropDownButton netMenu = new ToolStripDropDownButton(L.T("網路紀錄", "Network log"));
             netMenu.DropDownItems.Add(L.T("標記：現在很卡", "Mark: it is slow now"), null, MarkSlow);
             netMenu.DropDownItems.Add(L.T("開啟這台電腦的紀錄", "Open the log on this PC"), null, delegate { NetLog.Open(); });
+            netMenu.DropDownItems.Add(new ToolStripSeparator());
+            netMenu.DropDownItems.Add(L.T("測試聲音和畫面有沒有對上（約 15 秒）", "Test sound and picture sync (about 15 s)"), null, delegate { StartSyncTest(); });
+            offsetMenu = new ToolStripMenuItem("");
+            offsetMenu.DropDownItems.Add(L.T("聲音晚一點（+20 ms）", "Sound later (+20 ms)"), null, delegate { SetSoundOffset(soundOffset + 20); });
+            offsetMenu.DropDownItems.Add(L.T("聲音早一點（-20 ms）", "Sound earlier (-20 ms)"), null, delegate { SetSoundOffset(soundOffset - 20); });
+            offsetMenu.DropDownItems.Add(L.T("歸零", "Reset to 0"), null, delegate { SetSoundOffset(0); });
+            netMenu.DropDownItems.Add(offsetMenu);
+            SetSoundOffset(soundOffset);
             bar.Items.Add(netMenu);
             AddButton(L.T("斷開", "Disconnect"), delegate { Close(); });
 
@@ -1758,7 +1865,8 @@ namespace RemoteControl
             long capAt = f.CapAt;
             System.Diagnostics.Stopwatch dt = System.Diagnostics.Stopwatch.StartNew();
             Rectangle changed = Rectangle.Empty;
-            bool got = false;
+            bool got = false, syncSeen = false;
+            int syncPix = 0;
             if (decoder != null)
             {
                 lock (fbLock)
@@ -1766,7 +1874,11 @@ namespace RemoteControl
                     if (fb != null && fb.Width == w && fb.Height == h)
                     {
                         BitmapData bd = fb.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-                        try { got = decoder.Decode(data, w, h, bd.Scan0, bd.Stride); }
+                        try
+                        {
+                            got = decoder.Decode(data, w, h, bd.Scan0, bd.Stride);
+                            if (got && syncUntil > 0 && syncX < w && syncY < h) { syncPix = Marshal.ReadInt32(bd.Scan0, syncY * bd.Stride + syncX * 4); syncSeen = true; }
+                        }
                         catch (Exception ex) { NetLog.Write("H.264 解碼失敗: " + ex.Message); }
                         finally { fb.UnlockBits(bd); }
                         if (got)
@@ -1794,6 +1906,12 @@ namespace RemoteControl
                 {
                     double lat = gapClock.ElapsedMilliseconds - capAt + 10;   // +10：畫到螢幕上
                     videoLat = double.IsNaN(videoLat) || Math.Abs(lat - videoLat) > 1000 ? lat : videoLat * 0.9 + lat * 0.1;
+                    if (syncSeen && gapClock.ElapsedMilliseconds < syncUntil)
+                    {
+                        bool lit = SyncProbe.Lit(syncPix);
+                        if (lit && !syncLit) lock (syncLock) syncFlashes.Add(new long[] { capAt, gapClock.ElapsedMilliseconds + 10, smoothOn ? 1 : 0 });
+                        syncLit = lit;
+                    }
                 }
                 RequestRepaint(changed);
             }
@@ -1951,7 +2069,8 @@ namespace RemoteControl
                                     double vl = videoLat;
                                     if (HasTime(r) && !double.IsNaN(vl))
                                     {
-                                        long arrive = gapClock.ElapsedMilliseconds - r.ReadInt64();
+                                        long sndTs = r.ReadInt64();
+                                        long arrive = gapClock.ElapsedMilliseconds - sndTs;
                                         long nowMs = gapClock.ElapsedMilliseconds;
                                         if (firstSoundAt < 0) firstSoundAt = nowMs;
                                         // 剛開始那 2 秒（積著一堆畫面和聲音一起送過來）不算；最慢的那幾段慢慢忘掉（每秒約 25 ms）
@@ -1961,13 +2080,33 @@ namespace RemoteControl
                                         double want = Math.Min(vl + 150, Math.Max(vl, arriveHigh + 30 + SoundDeviceMs));
                                         // 要加大時快（避免聲音斷掉），要縮小時慢（避免一直調整）
                                         soundTotal = double.IsNaN(soundTotal) || Math.Abs(want - soundTotal) > 1000 ? want : soundTotal + (want - soundTotal) * (want > soundTotal ? 0.2 : 0.01);
-                                        soundPlayer.Write(rate, pcm, (int)(soundTotal - arrive - SoundDeviceMs));
+                                        soundPlayer.Write(rate, pcm, (int)(soundTotal - arrive - SoundDeviceMs) + soundOffset);
+                                        if (syncUntil > 0 && nowMs < syncUntil)
+                                        {
+                                            int on = SyncProbe.BeepOnset(pcm, rate);
+                                            if (on >= 0)
+                                            {
+                                                // 這聲嗶從這台喇叭出來的時間：現在＋排在它前面還沒播的聲音＋喇叭的延遲
+                                                long onMs = on * 1000L / rate, pcmMs = pcm.Length * 1000L / (rate * 4);
+                                                if (sndTs - syncLastBeep > 400)
+                                                    lock (syncLock) syncBeeps.Add(new long[] { sndTs + onMs, gapClock.ElapsedMilliseconds + soundPlayer.QueuedMs - pcmMs + onMs + SoundDeviceMs });
+                                                syncLastBeep = sndTs;
+                                            }
+                                        }
                                         Interlocked.Add(ref syncSum, (long)(arrive + soundPlayer.QueuedMs + SoundDeviceMs - vl));
                                         Interlocked.Increment(ref syncN);
                                     }
                                     else soundPlayer.Write(rate, pcm);
                                     if (soundPlayer.Error != null && !soundErrLogged) { soundErrLogged = true; NetLog.Write("控制端：無法播放遠端聲音（" + soundPlayer.Error + "）"); }
                                 }
+                                break;
+                            }
+                        case Proto.SyncTest:
+                            {
+                                int sx = r.ReadInt32(), sy = r.ReadInt32();
+                                lock (syncLock) { syncFlashes.Clear(); syncBeeps.Clear(); }
+                                syncX = Math.Max(0, sx); syncY = Math.Max(0, sy); syncLit = false;
+                                syncUntil = gapClock.ElapsedMilliseconds + SyncProbe.Flashes * 1000 + 2500;
                                 break;
                             }
                         case Proto.VideoStatus:

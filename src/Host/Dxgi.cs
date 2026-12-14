@@ -146,6 +146,10 @@ namespace RemoteControl
 
         /// <summary>累計漏掉幾張（畫面更新太快，來不及每張都抓）</summary>
         public int Missed;
+        /// <summary>最新那張畫面出現在螢幕上的時間（QueryPerformanceCounter 的值）</summary>
+        public long LastPresentQpc;
+        /// <summary>上一次 Capture 等新畫面等了多久</summary>
+        public int WaitedMs;
 
         /// <summary>
         /// 等最多 timeoutMs 毫秒，把有變動的螢幕複製到 dest（虛擬螢幕大小、每列 Screen.Width 個像素）。
@@ -158,7 +162,9 @@ namespace RemoteControl
             {
                 Output o = outs[i];
                 FRAME_INFO info; IntPtr res;
+                long w0 = i == 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 int hr = Call<AcquireFn>(o.Dupl, 8)(o.Dupl, (uint)(i == 0 ? timeoutMs : 0), out info, out res);   // AcquireNextFrame
+                if (i == 0) WaitedMs = (int)((System.Diagnostics.Stopwatch.GetTimestamp() - w0) * 1000 / System.Diagnostics.Stopwatch.Frequency);
                 if (hr == WAIT_TIMEOUT) continue;
                 Check(hr, "AcquireNextFrame");
                 try
@@ -167,6 +173,7 @@ namespace RemoteControl
                     if (info.LastPresentTime == 0) continue;
                     // 兩次擷取之間畫面更新了不只一次：中間那幾張沒抓到（影片會看起來跳一下）
                     if (i == 0 && info.AccumulatedFrames > 1) Missed += (int)info.AccumulatedFrames - 1;
+                    if (info.LastPresentTime > LastPresentQpc) LastPresentQpc = info.LastPresentTime;
                     IntPtr tex;
                     Check(Marshal.QueryInterface(res, ref IID_ID3D11Texture2D, out tex), "ID3D11Texture2D");
                     try { Call<CopyResourceFn>(o.Context, 47)(o.Context, o.Staging, tex); }
