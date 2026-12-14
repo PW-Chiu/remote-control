@@ -1,4 +1,4 @@
-// 用 DXGI Desktop Duplication（顯示卡）擷取畫面：比 GDI 的 CopyFromScreen 快很多（5080 上 55ms → 幾 ms），
+﻿// 用 DXGI Desktop Duplication（顯示卡）擷取畫面：比 GDI 的 CopyFromScreen 快很多（5080 上 55ms → 幾 ms），
 // 而且畫面沒變時不會醒來，閒置時幾乎不吃 CPU。不用任何外部函式庫，直接呼叫 COM 的函式表（vtable）。
 using System;
 using System.Collections.Generic;
@@ -144,6 +144,9 @@ namespace RemoteControl
             if (hr < 0) throw new System.ComponentModel.Win32Exception(hr, what + " 失敗 0x" + hr.ToString("X8"));
         }
 
+        /// <summary>累計漏掉幾張（畫面更新太快，來不及每張都抓）</summary>
+        public int Missed;
+
         /// <summary>
         /// 等最多 timeoutMs 毫秒，把有變動的螢幕複製到 dest（虛擬螢幕大小、每列 Screen.Width 個像素）。
         /// 回傳 true 表示畫面有更新。擷取失效（解析度改變、切到安全桌面）時丟出例外。
@@ -162,6 +165,8 @@ namespace RemoteControl
                 {
                     // 只有滑鼠動、或剛開始還沒有畫面（第一張是全黑）：不複製
                     if (info.LastPresentTime == 0) continue;
+                    // 兩次擷取之間畫面更新了不只一次：中間那幾張沒抓到（影片會看起來跳一下）
+                    if (i == 0 && info.AccumulatedFrames > 1) Missed += (int)info.AccumulatedFrames - 1;
                     IntPtr tex;
                     Check(Marshal.QueryInterface(res, ref IID_ID3D11Texture2D, out tex), "ID3D11Texture2D");
                     try { Call<CopyResourceFn>(o.Context, 47)(o.Context, o.Staging, tex); }

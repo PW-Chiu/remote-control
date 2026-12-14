@@ -461,7 +461,9 @@ namespace RemoteControl
         int kbpsCeiling = int.MaxValue;
         long ceilingAt;
         long adaptStart, adaptWaitMs, adaptBytes;
-        long statWaitMs, statMaxGap;
+        long statWaitMs, statMaxGap, statMaxWork;
+        int statHeld;       // 小變動留著沒送的次數
+        int missedSeen;     // DXGI 漏掉的張數（上次統計時）
         int refreshLeft;
         long lastVideoMs;
         int outW, outH;
@@ -587,6 +589,8 @@ namespace RemoteControl
                     if (wait > 0) Thread.Sleep((int)wait);
                     lastCapture = sw.ElapsedMilliseconds;
                     byte[] frame = Capture(sw.ElapsedMilliseconds);
+                    long took = sw.ElapsedMilliseconds - lastCapture;   // 擷取＋壓縮這張花多久
+                    if (frame != null && took > statMaxWork) statMaxWork = took;
                     if (frame == null && sw.ElapsedMilliseconds - lastSend >= KeepAliveMs)
                         frame = Msg.Build(Proto.Frame, delegate (BinaryWriter w) { w.Write(0); });
                     if (frame != null)
@@ -754,12 +758,22 @@ namespace RemoteControl
             if (statFrames > 0)
                 Log.Write("效能: " + statMode + " " + statFrames / secs + " 張/秒, " + statBytes / 1024 / secs + " KB/秒, 擷取平均 " +
                     (statCaps > 0 ? statCapMs / statCaps : 0) + " ms, 壓縮平均 " + statEncMs / statFrames + " ms, 等網路 " + statWaitMs * 100 / Math.Max(1, now - statStart) +
-                    "%, 最久 " + statMaxGap + " ms 沒更新" + (enc != null ? ", 位元率 " + kbpsNow / 1000 + " Mbps" : ""));
+                    "%, 最久 " + statMaxGap + " ms 沒更新, 單張最久 " + statMaxWork + " ms" + MissedText() + (statHeld > 0 ? ", 小變動先留著 " + statHeld + " 次" : "") + (enc != null ? ", 位元率 " + kbpsNow / 1000 + " Mbps" : ""));
             WriteNetLog(now, secs);
             if (statFrames > 0 && bwEst > 0)
                 Log.Write("網路: 估計 " + (int)(bwEst / 1024) + " KB/秒, 來回 " + (rttMin < double.MaxValue ? (int)rttMin : -1) + " ms, 解析度 " + (div == 1 ? "原始" : "一半"));
             statStart = now; statFrames = statBytes = statCapMs = statEncMs = statCaps = 0;
-            statWaitMs = statMaxGap = 0;
+            statWaitMs = statMaxGap = statMaxWork = 0;
+            statHeld = 0;
+        }
+
+        string MissedText()
+        {
+            DxgiCapture d = dx;
+            if (d == null) return "";
+            int m = d.Missed - missedSeen;
+            missedSeen = d.Missed;
+            return m > 0 ? ", 漏抓 " + m + " 張" : "";
         }
 
         void WriteNetLog(long now, long secs)
@@ -908,6 +922,7 @@ namespace RemoteControl
                 {
                     haveImage = false;
                     DisposeDx(0);
+                    missedSeen = 0;
                     if (bmp != null) { bmp.Dispose(); bmp = null; }
                     screen = vs;
                     fullBuf = new int[vs.Width * vs.Height];
@@ -1045,8 +1060,12 @@ namespace RemoteControl
                 }
                 foreach (Rectangle r in rects) area += (long)r.Width * r.Height;
                 // 沒有操作、只有一小塊在動：時間還沒到就先留著。有操作或大範圍變動會立刻送
-                held = !full && !probe && rects.Count > 0 && IdleFrameMs > 0 && now - lastDiffSend < IdleFrameMs &&
+                // 影片在播（平順模式、或 2 秒內整個畫面變過）時不留：轉場淡入淡出、暗的場景只有一小塊在變，
+                // 留著就會變成每秒 5 張，看起來卡一下、像閃了一下
+                bool playing = smoothExtra > 0 || now - lastBig < 2000;
+                held = !full && !probe && !playing && rects.Count > 0 && IdleFrameMs > 0 && now - lastDiffSend < IdleFrameMs &&
                     now - Interlocked.Read(ref lastInputMs) > CalmAfterMs && area * SmallAreaDiv < (long)W * H;
+                if (held) statHeld++;
                 if (held || rects.Count == 0)
                 {
                     if (!blurry) return null;
