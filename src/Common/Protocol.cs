@@ -43,6 +43,7 @@ namespace RemoteControl
         public const byte Sound = 12;          // int 取樣率, int len + PCM（16-bit 立體聲）, long 時間（ms，跟 Video 同一個時鐘）：遠端正在播放的聲音
         public const byte SoundWant = 35;      // bool：控制端要不要聽遠端的聲音
         public const byte Video = 11;          // int w, h, int len + H.264（Annex B）, long 擷取時間（ms，v1.6.2 起）：整個畫面
+        public const byte Smooth = 36;         // bool：控制端在看影片、先緩衝再播（被控端可以多送幾張在途中）
         public const byte VideoMode = 34;      // bool：控制端要不要顯示卡串流（控制端能解 H.264 才會送 true）
         public const byte ViewSize = 33;       // bool 自動配合解析度, int w, h：控制端顯示遠端畫面的區域（實際像素）
 

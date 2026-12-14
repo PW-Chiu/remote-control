@@ -312,6 +312,13 @@ namespace RemoteControl
                 bool canFix = Environment.TickCount - lastFix > 1000;
                 if (QueuedMs > targetMs + 40 && canFix) { lastFix = Environment.TickCount; return; }   // 聲音比畫面慢太多：丟掉這段
                 if (QueuedMs > targetMs + 120) return;   // 差很多（例如網路停頓後一次湧進來）：每段都丟，很快對回來
+                if (QueuedMs + pcmMs < targetMs - 120)
+                {
+                    // 要多等很多（例如畫面開始緩衝）：先插一段靜音，一次對齊
+                    int gap = (int)((long)(targetMs - QueuedMs - pcmMs) * bytesPerSec / 1000) & ~3;
+                    byte[] z = new byte[Math.Min(gap, SlotBytes * 8)];
+                    for (int o = 0; o < z.Length; o += SlotBytes) Queue(z, o, Math.Min(SlotBytes, z.Length - o));
+                }
                 Queue(pcm, 0, pcm.Length);
                 if (QueuedMs + pcmMs < targetMs - 40 && canFix) { lastFix = Environment.TickCount; Queue(pcm, 0, pcm.Length); }   // 聲音比畫面快太多：這段多播一次
             }

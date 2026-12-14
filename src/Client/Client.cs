@@ -122,6 +122,15 @@ namespace RemoteControl
             set { try { File.WriteAllText(HqPath, value ? "1" : "0"); } catch { } }
         }
 
+        static string SmoothPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "smooth.txt"); } }
+
+        /// <summary>看影片時自動先緩衝再播（平順模式；記住上次的選擇；預設開）</summary>
+        public static bool Smooth
+        {
+            get { try { return !File.Exists(SmoothPath) || File.ReadAllText(SmoothPath).Trim() != "0"; } catch { return true; } }
+            set { try { File.WriteAllText(SmoothPath, value ? "1" : "0"); } catch { } }
+        }
+
         static string SoundPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "remote-sound.txt"); } }
 
         /// <summary>播放遠端的聲音（記住上次的選擇；預設開）</summary>
@@ -521,9 +530,10 @@ namespace RemoteControl
             string mode = (videoOn ? "H.264" : "JPEG") + (d2d != null ? (d2d.HighQualityScaling ? " + GPU 顯示（高品質放大）" : " + GPU 顯示") : " + CPU 顯示") + (highQuality ? "，高畫質" : "");
             long ss = Interlocked.Exchange(ref syncSum, 0), sn = Interlocked.Exchange(ref syncN, 0);
             int un = soundPlayer.Underruns - lastUnderruns; lastUnderruns += un;
+            string smooth = smoothOn ? ", 平順模式（緩衝 " + (int)smoothDelay + " ms）" : "";
             string sync = sn > 0 ? ", 聲音比畫面" + (ss / sn >= 0 ? "慢 " : "快 ") + Math.Abs(ss / sn) + " ms（聲音緩衝 " + soundPlayer.QueuedMs + " ms，聲音斷 " + un + " 次）" : "";
             return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 最久 {7} ms 沒新畫面, 解碼 {2} ms, 顯示 {3:0.0} 次/秒 {4} ms, {5}, 上限 {6} fps{8}",
-                d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0, pc / secs, pc > 0 ? pm / pc : 0, mode, fpsLimit, gap, sync);
+                d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0, pc / secs, pc > 0 ? pm / pc : 0, mode, fpsLimit, gap, smooth + sync);
         }
 
         void MarkSlow(object s, EventArgs e)
@@ -781,6 +791,16 @@ namespace RemoteControl
                 view.Focus();
             };
             bar.Items.Add(hqBtn);
+            UpdateSmoothButton();
+            smoothBtn.Click += delegate
+            {
+                smoothWanted = !smoothWanted;
+                ClientSettings.Smooth = smoothWanted;
+                if (!smoothWanted) SetSmooth(false, "關掉");
+                UpdateSmoothButton();
+                view.Focus();
+            };
+            bar.Items.Add(smoothBtn);
             UpdateMatchButton();
             matchBtn.Click += delegate
             {
@@ -1140,6 +1160,7 @@ namespace RemoteControl
         void Send(byte[] m)
         {
             if (closing) return;
+            if (m.Length == 0 || (m[0] >= Proto.MouseMove && m[0] <= Proto.Key) || m[0] == Proto.KeyText) NoteInput();
             try { outQueue.Add(m); } catch { }
         }
 
@@ -1612,10 +1633,180 @@ namespace RemoteControl
             curScale = s;
         }
 
+        // ---- 平順模式：看影片時（畫面一直在動、幾秒沒操作）先存一小段畫面，依被控端擷取的時間平均地播。
+        //      換場景那張大畫面晚到時會被緩衝吸收，聲音也能跟畫面完全對齊。一動滑鼠或鍵盤就立刻回到即時 ----
+        internal class VFrame { public int W, H; public byte[] Data; public long CapAt, Arrive; public bool Acked; }
+        readonly Queue<VFrame> vq = new Queue<VFrame>();
+        readonly AutoResetEvent vqEvent = new AutoResetEvent(false);
+        volatile bool smoothOn, playerStop;
+        bool smoothWanted = ClientSettings.Smooth;
+        readonly ToolStripButton smoothBtn = new ToolStripButton();
+        double offMin = double.NaN, jitHigh, smoothDelay = 150;   // 最快送到的時間差、最近慢了多少、緩衝多久
+        long lastInputAt = -100000, lastVideoAt;
+        readonly Queue<long> motion = new Queue<long>();          // 最近 2 秒收到畫面的時間
+        Thread player;
+
+        void NoteInput()
+        {
+            lastInputAt = gapClock.ElapsedMilliseconds;
+            if (smoothOn) SetSmooth(false, "有操作");
+        }
+
+        void SetSmooth(bool on, string why)
+        {
+            if (smoothOn == on) return;
+            smoothOn = on;
+            Send(Msg.Build(Proto.Smooth, delegate (BinaryWriter w) { w.Write(on); }));
+            vqEvent.Set();
+            NetLog.Write("控制端：平順模式" + (on ? "開（緩衝約 " + (int)smoothDelay + " ms）" : "關") + "（" + why + "）");
+            try { BeginInvoke((MethodInvoker)UpdateSmoothButton); } catch { }
+        }
+
+        void UpdateSmoothButton()
+        {
+            smoothBtn.Checked = smoothWanted;
+            smoothBtn.Text = !smoothWanted ? L.T("平順模式：關", "Smooth: OFF") : smoothOn ? L.T("平順模式：播放中", "Smooth: ON") : L.T("平順模式：自動", "Smooth: AUTO");
+            smoothBtn.ToolTipText = L.T("看影片時（畫面一直在動、幾秒沒操作）先緩衝約 0.1～0.3 秒再播：畫面比較平順、聲音跟畫面對齊。一動滑鼠或鍵盤就立刻回到即時。",
+                "While watching video (picture keeps moving, no input for a few seconds) buffer about 0.1-0.3 s first: smoother picture, sound in sync. Any mouse or key input goes back to real time at once.");
+        }
+
+        /// <summary>收到一張畫面（接收執行緒）：放進佇列，必要時切換平順模式。</summary>
+        void QueueVideo(VFrame f)
+        {
+            long now = gapClock.ElapsedMilliseconds;
+            f.Arrive = now;
+            lastVideoAt = now;
+            if (f.CapAt != long.MinValue)
+            {
+                double transit = now - f.CapAt;   // 含兩台時鐘的固定差
+                offMin = double.IsNaN(offMin) || transit < offMin ? transit : offMin + 0.02;
+                jitHigh = Math.Max(transit - offMin, jitHigh - 0.7);   // 每秒約忘掉 20 ms
+                double want = Math.Max(100, Math.Min(400, jitHigh + 40));
+                smoothDelay = want > smoothDelay ? smoothDelay + (want - smoothDelay) * 0.2 : smoothDelay - 0.5;
+                motion.Enqueue(now);
+                while (motion.Count > 0 && now - motion.Peek() > 2000) motion.Dequeue();
+                // 2 秒內收到 40 張以上（約每秒 20 張，影片）、而且 2 秒沒操作：開平順模式
+                if (smoothWanted && !smoothOn && motion.Count >= 40 && now - lastInputAt > 2000) SetSmooth(true, "畫面一直在動");
+            }
+            if (smoothOn) { f.Acked = true; try { ch.Send(new byte[] { Proto.Ack }); } catch { } }
+            lock (vq) vq.Enqueue(f);
+            vqEvent.Set();
+        }
+
+        /// <summary>播放執行緒：平常收到就播；平順模式時等到「擷取時間 + 緩衝」才播。</summary>
+        [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern int timeBeginPeriod(int ms);
+        [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern int timeEndPeriod(int ms);
+
+        void PlayerLoop()
+        {
+            timeBeginPeriod(1);   // 等到時間才播：計時要準到 1 ms，畫面間隔才平均
+            try { PlayerLoopInner(); }
+            finally { timeEndPeriod(1); }
+        }
+
+        void PlayerLoopInner()
+        {
+            while (!playerStop)
+            {
+                VFrame f = null;
+                int waitMs = 100;
+                long now = gapClock.ElapsedMilliseconds;
+                lock (vq)
+                {
+                    if (vq.Count > 0)
+                    {
+                        VFrame head = vq.Peek();
+                        if (!smoothOn || head.CapAt == long.MinValue || double.IsNaN(offMin) || vq.Count > 40) f = vq.Dequeue();
+                        else
+                        {
+                            long due = head.CapAt + (long)(offMin + smoothDelay);
+                            if (due <= now) f = vq.Dequeue();
+                            else waitMs = (int)Math.Min(100, due - now);
+                        }
+                    }
+                }
+                if (f == null)
+                {
+                    // 影片停了（1.5 秒沒新畫面）：回到即時，下次操作不用等緩衝
+                    if (smoothOn && now - lastVideoAt > 1500) SetSmooth(false, "畫面停了");
+                    vqEvent.WaitOne(waitMs);
+                    continue;
+                }
+                try { ShowVideo(f); } catch (Exception ex) { NetLog.Write("控制端：顯示畫面失敗: " + ex.Message); }
+            }
+        }
+
+        /// <summary>解碼並顯示一張 H.264 畫面（在播放執行緒）。</summary>
+        void ShowVideo(VFrame f)
+        {
+            int w = f.W, h = f.H;
+            byte[] data = f.Data;
+            long capAt = f.CapAt;
+            System.Diagnostics.Stopwatch dt = System.Diagnostics.Stopwatch.StartNew();
+            Rectangle changed = Rectangle.Empty;
+            bool got = false;
+            if (decoder != null)
+            {
+                lock (fbLock)
+                {
+                    if (fb != null && fb.Width == w && fb.Height == h)
+                    {
+                        BitmapData bd = fb.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                        try { got = decoder.Decode(data, w, h, bd.Scan0, bd.Stride); }
+                        catch (Exception ex) { NetLog.Write("H.264 解碼失敗: " + ex.Message); }
+                        finally { fb.UnlockBits(bd); }
+                        if (got)
+                        {
+                            MarkFb(new Rectangle(0, 0, w, h));
+                            Rectangle d = DestRect();
+                            if (disp != null && disp.Width == d.Width && disp.Height == d.Height)
+                            {
+                                using (Graphics dg = Graphics.FromImage(disp)) changed = ScaleInto(dg, new Rectangle(0, 0, w, h));
+                                changed.Offset(d.Location);
+                            }
+                            else changed = new Rectangle(0, 0, int.MaxValue / 2, int.MaxValue / 2);
+                        }
+                    }
+                }
+            }
+            if (got)
+            {
+                badVideo = 0;
+                Interlocked.Increment(ref frames);
+                Interlocked.Increment(ref netFrames);
+                Interlocked.Add(ref netDecodeMs, dt.ElapsedMilliseconds);
+                NoteFrame();
+                if (capAt != long.MinValue)
+                {
+                    double lat = gapClock.ElapsedMilliseconds - capAt + 10;   // +10：畫到螢幕上
+                    videoLat = double.IsNaN(videoLat) || Math.Abs(lat - videoLat) > 1000 ? lat : videoLat * 0.9 + lat * 0.1;
+                }
+                RequestRepaint(changed);
+            }
+            else if (++badVideo >= 20 && Environment.TickCount - lastVideoReset > 3000)
+            {
+                // 連續 20 張解不出畫面（解碼器卡住或少了關鍵畫格）：畫面會一直停著。重建解碼器，請被控端送一張完整的
+                NetLog.Write("控制端：連續 " + badVideo + " 張解不出畫面（" + w + "x" + h + "，畫面 " + (fb == null ? "無" : fb.Width + "x" + fb.Height) + "），重建解碼器");
+                badVideo = 0; lastVideoReset = Environment.TickCount;
+                try { if (decoder != null) decoder.Dispose(); } catch { }
+                decoder = null;
+                try { decoder = new H264Decoder(); } catch (Exception ex) { NetLog.Write("控制端：H.264 解碼器無法重建: " + ex.Message); }
+                if (fb != null && (fb.Width != w || fb.Height != h))
+                    lock (fbLock) { Bitmap old = fb; fb = new Bitmap(w, h, PixelFormat.Format32bppPArgb); old.Dispose(); if (disp != null) { disp.Dispose(); disp = null; } remoteW = w; remoteH = h; }
+                SendVideoMode();
+            }
+            if (!f.Acked) { try { ch.Send(new byte[] { Proto.Ack }); } catch { } }
+        }
+
         void ReceiveLoop()
         {
             try { ReceiveLoopInner(); }
-            finally { if (decoder != null) { try { decoder.Dispose(); } catch { } decoder = null; } }
+            finally
+            {
+                playerStop = true; vqEvent.Set();
+                if (player != null) player.Join(2000);
+                if (decoder != null) { try { decoder.Dispose(); } catch { } decoder = null; }
+            }
         }
 
         void ReceiveLoopInner()
@@ -1624,6 +1815,9 @@ namespace RemoteControl
             try { decoder = new H264Decoder(); canVideo = true; }
             catch (Exception ex) { canVideo = false; videoInfo = ex.Message; }
             try { BeginInvoke((MethodInvoker)UpdateVideoButton); } catch { }
+            player = new Thread(PlayerLoop);
+            player.IsBackground = true;
+            player.Start();
             SendVideoMode();
             try
             {
@@ -1727,63 +1921,11 @@ namespace RemoteControl
                             }
                         case Proto.Video:
                             {
-                                int w = r.ReadInt32(), h = r.ReadInt32();
-                                byte[] data = r.ReadBytes(r.ReadInt32());
-                                long capAt = HasTime(r) ? r.ReadInt64() : long.MinValue;
-                                System.Diagnostics.Stopwatch dt = System.Diagnostics.Stopwatch.StartNew();
-                                Rectangle changed = Rectangle.Empty;
-                                bool got = false;
-                                if (decoder != null)
-                                {
-                                    lock (fbLock)
-                                    {
-                                        if (fb != null && fb.Width == w && fb.Height == h)
-                                        {
-                                            BitmapData bd = fb.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-                                            try { got = decoder.Decode(data, w, h, bd.Scan0, bd.Stride); }
-                                            catch (Exception ex) { NetLog.Write("H.264 解碼失敗: " + ex.Message); }
-                                            finally { fb.UnlockBits(bd); }
-                                            if (got)
-                                            {
-                                                MarkFb(new Rectangle(0, 0, w, h));
-                                                Rectangle d = DestRect();
-                                                if (disp != null && disp.Width == d.Width && disp.Height == d.Height)
-                                                {
-                                                    using (Graphics dg = Graphics.FromImage(disp)) changed = ScaleInto(dg, new Rectangle(0, 0, w, h));
-                                                    changed.Offset(d.Location);
-                                                }
-                                                else changed = new Rectangle(0, 0, int.MaxValue / 2, int.MaxValue / 2);
-                                            }
-                                        }
-                                    }
-                                }
-                                if (got)
-                                {
-                                    badVideo = 0;
-                                    Interlocked.Increment(ref frames);
-                                    Interlocked.Increment(ref netFrames);
-                                    Interlocked.Add(ref netDecodeMs, dt.ElapsedMilliseconds);
-                                    NoteFrame();
-                                    if (capAt != long.MinValue)
-                                    {
-                                        double lat = gapClock.ElapsedMilliseconds - capAt + 10;   // +10：畫到螢幕上
-                                        videoLat = double.IsNaN(videoLat) || Math.Abs(lat - videoLat) > 1000 ? lat : videoLat * 0.9 + lat * 0.1;
-                                    }
-                                    RequestRepaint(changed);
-                                }
-                                else if (++badVideo >= 20 && Environment.TickCount - lastVideoReset > 3000)
-                                {
-                                    // 連續 20 張解不出畫面（解碼器卡住或少了關鍵畫格）：畫面會一直停著。重建解碼器，請被控端送一張完整的
-                                    NetLog.Write("控制端：連續 " + badVideo + " 張解不出畫面（" + w + "x" + h + "，畫面 " + (fb == null ? "無" : fb.Width + "x" + fb.Height) + "），重建解碼器");
-                                    badVideo = 0; lastVideoReset = Environment.TickCount;
-                                    try { if (decoder != null) decoder.Dispose(); } catch { }
-                                    decoder = null;
-                                    try { decoder = new H264Decoder(); } catch (Exception ex) { NetLog.Write("控制端：H.264 解碼器無法重建: " + ex.Message); }
-                                    if (fb != null && (fb.Width != w || fb.Height != h))
-                                        lock (fbLock) { Bitmap old = fb; fb = new Bitmap(w, h, PixelFormat.Format32bppPArgb); old.Dispose(); if (disp != null) { disp.Dispose(); disp = null; } remoteW = w; remoteH = h; }
-                                    SendVideoMode();
-                                }
-                                ch.Send(new byte[] { Proto.Ack });
+                                VFrame vf = new VFrame();
+                                vf.W = r.ReadInt32(); vf.H = r.ReadInt32();
+                                vf.Data = r.ReadBytes(r.ReadInt32());
+                                vf.CapAt = HasTime(r) ? r.ReadInt64() : long.MinValue;
+                                QueueVideo(vf);
                                 break;
                             }
                         case Proto.Sound:

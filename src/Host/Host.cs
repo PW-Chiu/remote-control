@@ -430,7 +430,10 @@ namespace RemoteControl
         readonly IChannel ch;
         volatile bool running = true;
         public readonly ManualResetEvent Finished = new ManualResetEvent(false);
-        readonly SemaphoreSlim credits = new SemaphoreSlim(2, 2);   // 最多 2 張畫面在途中
+        readonly SemaphoreSlim credits = new SemaphoreSlim(2, 64);  // 平常最多 2 張畫面在途中
+        const int SmoothCredits = 10;   // 控制端在緩衝（平順模式）：多 10 張，大張畫面在傳時也繼續抓畫面
+        int smoothExtra, creditDebt;    // 已多給幾張；關掉平順模式後還要收回幾張
+        readonly System.Collections.Concurrent.BlockingCollection<byte[]> sendQ = new System.Collections.Concurrent.BlockingCollection<byte[]>();
         volatile int quality = 60;
         volatile bool forceFull = true;
         public volatile bool OffOnExit = true;
@@ -528,12 +531,16 @@ namespace RemoteControl
             Thread cursor = new Thread(CursorLoop, 256 * 1024);
             cursor.IsBackground = true;
             cursor.Start();
+            Thread tx = new Thread(SendLoop, 256 * 1024);
+            tx.IsBackground = true;
+            tx.Start();
             try { Native.WakeDisplay(); CaptureLoop(); }
             catch (Exception ex) { if (running) Log.Write("Session 結束: " + ex.Message); }
             finally
             {
                 Native.DisplayNotRequired();
                 running = false;
+                sendQ.CompleteAdding();
                 // 斷線前最後幾秒的統計也寫下來（卡住後馬上斷線時才看得到）
                 try { if (clock.ElapsedMilliseconds - statStart >= 1000) LogStats(clock.ElapsedMilliseconds); } catch { }
                 ch.Dispose();
@@ -543,6 +550,19 @@ namespace RemoteControl
                 bmp = null; cur = null; prev = null; fullBuf = null;
                 Finished.Set();
             }
+        }
+
+        void SendLoop()
+        {
+            try
+            {
+                foreach (byte[] frame in sendQ.GetConsumingEnumerable())
+                {
+                    lock (bwLock) inflight.Enqueue(new long[] { clock.ElapsedMilliseconds, frame.Length });
+                    ch.Send(frame);
+                }
+            }
+            catch (Exception ex) { if (running) Log.Write("Session 結束: " + ex.Message); running = false; }
         }
 
         void CaptureLoop()
@@ -557,6 +577,7 @@ namespace RemoteControl
                 long waited = sw.ElapsedMilliseconds - w0;
                 adaptWaitMs += waited; statWaitMs += waited;
                 if (!got) continue;
+                if (Volatile.Read(ref creditDebt) > 0) { Interlocked.Decrement(ref creditDebt); continue; }   // 收回平順模式多給的
                 while (running)
                 {
                     // DXGI 本身會等畫面變動；GDI 每次都要整張抓，最多 25 張/秒。有小變動留著沒送時也不用抓那麼勤
@@ -570,8 +591,8 @@ namespace RemoteControl
                         frame = Msg.Build(Proto.Frame, delegate (BinaryWriter w) { w.Write(0); });
                     if (frame != null)
                     {
-                        lock (bwLock) inflight.Enqueue(new long[] { sw.ElapsedMilliseconds, frame.Length });
-                        ch.Send(frame);
+                        // 交給送出執行緒：大張畫面要傳比較久時，這裡可以繼續抓下一張（平順模式時）
+                        sendQ.Add(frame);
                         long sent = sw.ElapsedMilliseconds;
                         // 畫面一直在動時，兩張之間最久隔多久（看得出有沒有卡一下）
                         if (frame.Length > 64 && sent - lastSend < 3000) statMaxGap = Math.Max(statMaxGap, sent - lastSend);
@@ -1313,6 +1334,16 @@ namespace RemoteControl
                             CloseMic();
                             micFailed = false;
                             break;
+                        case Proto.Smooth:
+                            {
+                                bool on = r.ReadBoolean();
+                                lock (bwLock)
+                                {
+                                    if (on && smoothExtra == 0) { smoothExtra = SmoothCredits; credits.Release(SmoothCredits); }
+                                    else if (!on && smoothExtra > 0) { Interlocked.Add(ref creditDebt, smoothExtra); smoothExtra = 0; }
+                                }
+                                break;
+                            }
                         case Proto.SoundWant:
                             {
                                 bool want = r.ReadBoolean();

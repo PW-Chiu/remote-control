@@ -234,6 +234,9 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 - One alert per standby; reconnecting remotely yourself does not trigger one.
 - For setup, see "What you need → Telegram bot (wake alert) tutorial" above.
 
+## Smooth mode (watching video)
+- While the picture keeps moving and you have not touched the mouse or keyboard for 2 seconds, RCClient buffers about 0.1–0.3 s of picture and plays it at an even pace, so scene changes do not stutter and sound stays in sync. Any mouse or key input goes back to real time at once. Switch it with "Smooth: AUTO/OFF" in the toolbar (on by default).
+
 ## Remote sound
 - Whatever the remote PC plays (video, music, system sounds) is played on the client's speakers. It is on by default; use "Remote sound: ON/OFF" in the RCClient toolbar. Uses about 1.5 Mbps while sound is playing, nothing when silent. Nothing to install.
 
