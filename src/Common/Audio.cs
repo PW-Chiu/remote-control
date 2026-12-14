@@ -270,6 +270,10 @@ namespace RemoteControl
         public string Error;
         /// <summary>上一段放進去時，前面還排著多少毫秒</summary>
         public int QueuedMs;
+        /// <summary>播完沒得播（聲音斷掉）的次數</summary>
+        public int Underruns;
+        bool playing;
+        int lastFix = Environment.TickCount - 10000;   // 上次丟掉或重複一小段的時間（不要太常做，聽起來會一直斷斷續續）
 
         public void Write(int sampleRate, byte[] pcm) { Write(sampleRate, pcm, 100); }
 
@@ -294,18 +298,22 @@ namespace RemoteControl
                 QueuedMs = (int)(queued * 1000L / bytesPerSec);
                 if (queued == 0)
                 {
+                    if (playing) { playing = false; Underruns++; }
                     // 沒有在播（剛開始或網路停頓過）：先存到目標的量
                     pre.Write(pcm, 0, pcm.Length);
                     if (pre.Length * 1000L / bytesPerSec < targetMs) return;
                     byte[] all = pre.ToArray();
                     pre.SetLength(0);
                     for (int o = 0; o < all.Length; o += SlotBytes) Queue(all, o, Math.Min(SlotBytes, all.Length - o));
+                    playing = true;
                     return;
                 }
                 int pcmMs = (int)(pcm.Length * 1000L / bytesPerSec);
-                if (QueuedMs > targetMs + 30) return;   // 聲音比畫面慢太多：丟掉這段
+                bool canFix = Environment.TickCount - lastFix > 1000;
+                if (QueuedMs > targetMs + 40 && canFix) { lastFix = Environment.TickCount; return; }   // 聲音比畫面慢太多：丟掉這段
+                if (QueuedMs > targetMs + 300) return;   // 差太多（例如網路停頓後一次湧進來）：直接丟
                 Queue(pcm, 0, pcm.Length);
-                if (QueuedMs + pcmMs < targetMs - 30) Queue(pcm, 0, pcm.Length);   // 聲音比畫面快太多：這段多播一次
+                if (QueuedMs + pcmMs < targetMs - 40 && canFix) { lastFix = Environment.TickCount; Queue(pcm, 0, pcm.Length); }   // 聲音比畫面快太多：這段多播一次
             }
         }
 
@@ -342,6 +350,7 @@ namespace RemoteControl
         void CloseLocked()
         {
             pre.SetLength(0);
+            playing = false;
             if (hOut == IntPtr.Zero) return;
             waveOutReset(hOut);
             for (int i = 0; i < Slots; i++)

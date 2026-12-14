@@ -3,6 +3,6 @@ namespace RemoteControl
 {
     static class AppVersion
     {
-        public const string Value = "1.6.2";
+        public const string Value = "1.6.3";
     }
 }

@@ -605,8 +605,9 @@ namespace RemoteControl
             int max = MaxKbps(enc.Width, enc.Height, enc.NearLossless), min = MinKbps(max, enc.NearLossless);
             int cur = kbpsNow;
             int next = cur;
-            // 只有真的用到大部分位元率、又在等控制端時才算網路塞住。只送一點點卻在等（換解析度、控制端忙著重建畫面）不是網路的問題
-            if (blocked > 0.15 && sentKbps * 2 >= cur)
+            // 只有真的有在送、又在等控制端時才算網路塞住。只送一點點卻在等（換解析度、控制端忙著重建畫面）不是網路的問題。
+            // 高畫質模式的上限很高（60 Mbps），影片平均只用到一部分，但大張的畫面一下子就把網路塞滿：送超過 8 Mbps 也算
+            if (blocked > 0.15 && (sentKbps * 2 >= cur || sentKbps >= 8000))
             {
                 // 網路塞住：降到實際送得出去的量以下，並記住這個上限
                 next = (int)Math.Max(min, Math.Min(cur * 0.75, sentKbps * 0.85));
