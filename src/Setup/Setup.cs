@@ -117,9 +117,16 @@ namespace RemoteControl
                         try { File.Delete(path); }
                         catch
                         {
-                            // 使用中的檔案不能刪，但可以改名
-                            if (File.Exists(old)) File.Delete(old);
-                            File.Move(path, old);
+                            // 使用中的檔案不能刪，但可以改名。上次改名的舊檔可能也還在使用中（舊版一直開著）：換一個名字
+                            string o = old;
+                            for (int k = 2; File.Exists(o); k++)
+                            {
+                                try { File.Delete(o); break; }
+                                catch (IOException) { o = path + "." + k + ".old"; }
+                                catch (UnauthorizedAccessException) { o = path + "." + k + ".old"; }
+                                if (k > 50) throw new IOException("too many old copies of " + name);
+                            }
+                            File.Move(path, o);
                         }
                     }
                     File.Move(tmp, path);
