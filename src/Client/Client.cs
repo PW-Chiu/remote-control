@@ -489,6 +489,13 @@ namespace RemoteControl
         long netFrames, netDecodeMs, netBytes;
         long lastFrameMs = -1, maxFrameGap;     // 兩張畫面之間最久隔多久（看得出有沒有卡一下）
         readonly System.Diagnostics.Stopwatch gapClock = System.Diagnostics.Stopwatch.StartNew();
+        // ---- 聲音和畫面對齊：兩邊都帶被控端同一個時鐘的時間，量畫面從擷取到顯示要多久，讓聲音也延遲差不多的時間 ----
+        double videoLat = double.NaN;       // 本機時間 − 被控端擷取時間（含兩台時鐘的固定差）
+        long syncSum, syncN;                // 聲音比畫面慢多少（統計用）
+        const int SoundDeviceMs = 40;       // 喇叭本身的延遲（估計）
+
+        static bool HasTime(BinaryReader r) { return r.BaseStream.Length - r.BaseStream.Position >= 8; }
+
         void NoteFrame()
         {
             long now = gapClock.ElapsedMilliseconds;
@@ -508,8 +515,10 @@ namespace RemoteControl
             netBytes = b;
             long pc = Interlocked.Exchange(ref paintCount, 0), pm = Interlocked.Exchange(ref paintMs, 0);
             string mode = (videoOn ? "H.264" : "JPEG") + (d2d != null ? (d2d.HighQualityScaling ? " + GPU 顯示（高品質放大）" : " + GPU 顯示") : " + CPU 顯示") + (highQuality ? "，高畫質" : "");
-            return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 最久 {7} ms 沒新畫面, 解碼 {2} ms, 顯示 {3:0.0} 次/秒 {4} ms, {5}, 上限 {6} fps",
-                d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0, pc / secs, pc > 0 ? pm / pc : 0, mode, fpsLimit, gap);
+            long ss = Interlocked.Exchange(ref syncSum, 0), sn = Interlocked.Exchange(ref syncN, 0);
+            string sync = sn > 0 ? ", 聲音比畫面" + (ss / sn >= 0 ? "慢 " : "快 ") + Math.Abs(ss / sn) + " ms（畫面延遲約 " + (int)videoLat + " ms）" : "";
+            return string.Format("遠端桌面 {0:0} KB/秒, {1:0.0} 張/秒, 最久 {7} ms 沒新畫面, 解碼 {2} ms, 顯示 {3:0.0} 次/秒 {4} ms, {5}, 上限 {6} fps{8}",
+                d / 1024.0 / secs, n / secs, n > 0 ? ms / n : 0, pc / secs, pc > 0 ? pm / pc : 0, mode, fpsLimit, gap, sync);
         }
 
         void MarkSlow(object s, EventArgs e)
@@ -1715,6 +1724,7 @@ namespace RemoteControl
                             {
                                 int w = r.ReadInt32(), h = r.ReadInt32();
                                 byte[] data = r.ReadBytes(r.ReadInt32());
+                                long capAt = HasTime(r) ? r.ReadInt64() : long.MinValue;
                                 System.Diagnostics.Stopwatch dt = System.Diagnostics.Stopwatch.StartNew();
                                 Rectangle changed = Rectangle.Empty;
                                 bool got = false;
@@ -1749,6 +1759,11 @@ namespace RemoteControl
                                     Interlocked.Increment(ref netFrames);
                                     Interlocked.Add(ref netDecodeMs, dt.ElapsedMilliseconds);
                                     NoteFrame();
+                                    if (capAt != long.MinValue)
+                                    {
+                                        double lat = gapClock.ElapsedMilliseconds - capAt + 10;   // +10：畫到螢幕上
+                                        videoLat = double.IsNaN(videoLat) || Math.Abs(lat - videoLat) > 1000 ? lat : videoLat * 0.9 + lat * 0.1;
+                                    }
                                     RequestRepaint(changed);
                                 }
                                 else if (++badVideo >= 20 && Environment.TickCount - lastVideoReset > 3000)
@@ -1772,7 +1787,15 @@ namespace RemoteControl
                                 byte[] pcm = r.ReadBytes(r.ReadInt32());
                                 if (soundWanted)
                                 {
-                                    soundPlayer.Write(rate, pcm);
+                                    double vl = videoLat;
+                                    if (HasTime(r) && !double.IsNaN(vl))
+                                    {
+                                        long arrive = gapClock.ElapsedMilliseconds - r.ReadInt64();
+                                        soundPlayer.Write(rate, pcm, (int)(vl - arrive - SoundDeviceMs));
+                                        Interlocked.Add(ref syncSum, (long)(arrive + soundPlayer.QueuedMs + SoundDeviceMs - vl));
+                                        Interlocked.Increment(ref syncN);
+                                    }
+                                    else soundPlayer.Write(rate, pcm);
                                     if (soundPlayer.Error != null && !soundErrLogged) { soundErrLogged = true; NetLog.Write("控制端：無法播放遠端聲音（" + soundPlayer.Error + "）"); }
                                 }
                                 break;

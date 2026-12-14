@@ -247,8 +247,8 @@ namespace RemoteControl
         }
     }
     /// <summary>
-    /// 播放遠端傳來的聲音（16-bit 立體聲）到這台的預設喇叭。網路一下快一下慢：先存約 0.1 秒再開始播，
-    /// 播完沒得播時再重新存；排太多（超過約 0.4 秒）就丟掉，聲音不會越來越延遲。
+    /// 播放遠端傳來的聲音（16-bit 立體聲）到這台的預設喇叭。targetMs：希望排隊等著播的量（控制端依畫面的延遲算出來，
+    /// 讓聲音跟畫面同步）。剛開始或播完沒得播時先存到這個量；排的比目標多太多就丟一小段、少太多就重複一小段，慢慢對齊。
     /// </summary>
     class SoundPlayer
     {
@@ -268,8 +268,12 @@ namespace RemoteControl
         readonly object l = new object();
         readonly System.IO.MemoryStream pre = new System.IO.MemoryStream();
         public string Error;
+        /// <summary>上一段放進去時，前面還排著多少毫秒</summary>
+        public int QueuedMs;
 
-        public void Write(int sampleRate, byte[] pcm)
+        public void Write(int sampleRate, byte[] pcm) { Write(sampleRate, pcm, 100); }
+
+        public void Write(int sampleRate, byte[] pcm, int targetMs)
         {
             lock (l)
             {
@@ -285,19 +289,23 @@ namespace RemoteControl
                     for (int i = 0; i < Slots; i++) hdrs[i] = Audio.AllocHeader(SlotBytes);
                 }
                 int bytesPerSec = rate * 4;
+                targetMs = Math.Max(40, Math.Min(600, targetMs));
                 int queued = Reclaim();
+                QueuedMs = (int)(queued * 1000L / bytesPerSec);
                 if (queued == 0)
                 {
-                    // 沒有在播（剛開始或網路停頓過）：先存約 0.1 秒
+                    // 沒有在播（剛開始或網路停頓過）：先存到目標的量
                     pre.Write(pcm, 0, pcm.Length);
-                    if (pre.Length < bytesPerSec / 10) return;
+                    if (pre.Length * 1000L / bytesPerSec < targetMs) return;
                     byte[] all = pre.ToArray();
                     pre.SetLength(0);
                     for (int o = 0; o < all.Length; o += SlotBytes) Queue(all, o, Math.Min(SlotBytes, all.Length - o));
                     return;
                 }
-                if (queued > bytesPerSec * 4 / 10) return;   // 排太多：丟掉這段
+                int pcmMs = (int)(pcm.Length * 1000L / bytesPerSec);
+                if (QueuedMs > targetMs + 30) return;   // 聲音比畫面慢太多：丟掉這段
                 Queue(pcm, 0, pcm.Length);
+                if (QueuedMs + pcmMs < targetMs - 30) Queue(pcm, 0, pcm.Length);   // 聲音比畫面快太多：這段多播一次
             }
         }
 

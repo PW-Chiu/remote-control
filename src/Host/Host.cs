@@ -718,6 +718,7 @@ namespace RemoteControl
             {
                 w.Write(Proto.Video);
                 w.Write(W); w.Write(H); w.Write(data.Length); w.Write(data);
+                w.Write(now);       // 擷取時間（控制端拿來對齊聲音；舊版控制端會忽略後面多的資料）
                 w.Flush();
                 statFrames++;
                 statBytes += ms.Length;
@@ -1320,7 +1321,8 @@ namespace RemoteControl
                                     sound = new LoopbackCapture(delegate (int rate, byte[] pcm)
                                     {
                                         if (!running) return;
-                                        try { ch.Send(Msg.Build(Proto.Sound, delegate (BinaryWriter w) { w.Write(rate); w.Write(pcm.Length); w.Write(pcm); })); } catch { }
+                                        long ts = clock.ElapsedMilliseconds - pcm.Length * 1000L / (rate * 4);   // 這段聲音開始的時間（跟畫面同一個時鐘）
+                                        try { ch.Send(Msg.Build(Proto.Sound, delegate (BinaryWriter w) { w.Write(rate); w.Write(pcm.Length); w.Write(pcm); w.Write(ts); })); } catch { }
                                     }, delegate (string err) { Log.Write("遠端聲音無法錄製: " + err); });
                                     sound.Start();
                                 }
