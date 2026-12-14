@@ -577,6 +577,9 @@ namespace RemoteControl
             }
         }
 
+        /// <summary>自動降位元率的下限：高畫質模式至少最高值的 1/4（1080p 15 Mbps），一般 4 Mbps。</summary>
+        static int MinKbps(int max, bool nl) { return Math.Min(max, nl ? Math.Max(4000, max / 4) : 4000); }
+
         int MaxKbps(int w, int h, bool nl)
         {
             // 高畫質模式：接近無損（1080p 最多約 60 Mbps；網路跟不上時自動降）
@@ -591,18 +594,19 @@ namespace RemoteControl
             long sentKbps = adaptBytes * 8 / span;      // bytes*8/ms = kbps
             adaptStart = now; adaptWaitMs = 0; adaptBytes = 0;
             if (enc == null) { calmWins = 0; return; }
-            int max = MaxKbps(enc.Width, enc.Height, enc.NearLossless), min = Math.Min(max, 4000);
+            int max = MaxKbps(enc.Width, enc.Height, enc.NearLossless), min = MinKbps(max, enc.NearLossless);
             int cur = kbpsNow;
             int next = cur;
-            if (blocked > 0.15 && sentKbps > 0)
+            // 只有真的用到大部分位元率、又在等控制端時才算網路塞住。只送一點點卻在等（換解析度、控制端忙著重建畫面）不是網路的問題
+            if (blocked > 0.15 && sentKbps * 2 >= cur)
             {
                 // 網路塞住：降到實際送得出去的量以下
                 next = (int)Math.Max(min, Math.Min(cur * 0.75, sentKbps * 0.85));
                 calmWins = 0;
             }
-            else if (blocked < 0.03 && cur < max && sentKbps * 2 > cur)
+            else if (blocked < 0.05 && cur < max)
             {
-                if (++calmWins >= 3) { next = (int)Math.Min(max, cur * 1.15 + 500); calmWins = 0; }
+                if (++calmWins >= 2) { next = (int)Math.Min(max, cur * 1.25 + 1000); calmWins = 0; }
             }
             else calmWins = 0;
             if (next == cur) return;
@@ -645,7 +649,7 @@ namespace RemoteControl
                     if ((W & 1) != 0 || (H & 1) != 0) throw new Exception(L.T("解析度不是偶數：", "Resolution is not even: ") + W + "x" + H);
                     Stopwatch ot = Stopwatch.StartNew();
                     int max = MaxKbps(W, H, nl);
-                    int kbps = Math.Max(Math.Min(max, 4000), Math.Min(max, kbpsLimit));   // 之前量到網路跟不上：從那個量開始
+                    int kbps = Math.Max(MinKbps(max, nl), Math.Min(max, kbpsLimit));   // 之前量到網路跟不上：從那個量開始
                     enc = new H264Encoder(W, H, kbps, fpsLimit, nl);
                     kbpsNow = kbps; calmWins = 0;
                     Log.Write("顯示卡串流：" + enc.Name + "，" + W + "x" + H + "，上限 " + fpsLimit + " fps，" + (nl ? "接近無損 " : "") + kbps / 1000 + " Mbps" + (kbps < max ? "（最多 " + max / 1000 + "）" : "") + "（開啟 " + ot.ElapsedMilliseconds + " ms）");

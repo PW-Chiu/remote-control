@@ -44,7 +44,7 @@ namespace RemoteControl
 
     static class ClientProgram
     {
-        static string ClientSettingsDir
+        internal static string ClientSettingsDir
         {
             get
             {
@@ -510,6 +510,47 @@ namespace RemoteControl
         bool videoWanted = ClientSettings.GpuStream, canVideo, videoOn;
         string videoInfo = "";
         H264Decoder decoder;    // 只在接收執行緒使用
+        int badVideo, lastVideoReset;
+
+        // 畫面執行緒卡住偵測：記下正在做什麼，卡超過 1 秒就寫到 client-error.log（找「按 Esc 後卡死」這類問題）
+        volatile string uiStep = "";
+        long uiPing;            // 0 = 沒有在等
+        void UiWatchdog()
+        {
+            System.Diagnostics.Stopwatch clk = System.Diagnostics.Stopwatch.StartNew();
+            bool logged = false;
+            while (!closing)
+            {
+                Thread.Sleep(250);
+                long sent = Interlocked.Read(ref uiPing);
+                if (sent == 0)
+                {
+                    Interlocked.Exchange(ref uiPing, clk.ElapsedMilliseconds + 1);
+                    try
+                    {
+                        BeginInvoke((MethodInvoker)delegate
+                        {
+                            long s0 = Interlocked.Exchange(ref uiPing, 0);
+                            long stuck = clk.ElapsedMilliseconds + 1 - s0;
+                            if (s0 > 0 && stuck >= 1000) LogStall("控制端畫面執行緒卡了 " + stuck + " ms，剛才在：" + uiStep);
+                        });
+                    }
+                    catch { return; }
+                    logged = false;
+                }
+                else if (!logged && clk.ElapsedMilliseconds + 1 - sent >= 3000)
+                {
+                    logged = true;
+                    LogStall("控制端畫面執行緒卡住超過 3 秒，正在：" + uiStep);
+                }
+            }
+        }
+
+        static void LogStall(string s)
+        {
+            NetLog.Write(s);
+            try { File.AppendAllText(System.IO.Path.Combine(ClientProgram.ClientSettingsDir, "client-error.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + s + Environment.NewLine); } catch { }
+        }
 
         void SendVideoMode()
         {
@@ -535,6 +576,7 @@ namespace RemoteControl
         /// <summary>告訴被控端：遠端畫面在這裡顯示的區域有多大（勾了自動配合解析度時，被控端會改成最適合的解析度）。</summary>
         void SendViewSize(bool force)
         {
+            uiStep = "通知畫面大小";
             if (closing || IsDisposed) return;
             Size sz = view.ClientSize;
             if (WindowState == FormWindowState.Minimized || sz.Width < 200 || sz.Height < 150) return;
@@ -824,6 +866,9 @@ namespace RemoteControl
                 Thread rx = new Thread(ReceiveLoop);
                 rx.IsBackground = true;
                 rx.Start();
+                Thread wd = new Thread(UiWatchdog);
+                wd.IsBackground = true;
+                wd.Start();
                 statTimer.Start();
                 netMon = new ClientNetMonitor(addr, NetStats, delegate (string s) { Send(Msg.Build(Proto.NetNote, delegate (BinaryWriter w) { w.Write(s); })); });
                 netMon.Start();
@@ -1323,6 +1368,7 @@ namespace RemoteControl
 
         void ToggleFullscreen(object s, EventArgs e)
         {
+            uiStep = fullscreen ? "退出全螢幕" : "進入全螢幕";
             fullscreen = !fullscreen;
             if (!fullscreen) HideMiniBarNow();
             if (fullscreen)
@@ -1353,6 +1399,7 @@ namespace RemoteControl
         /// <summary>用顯示卡顯示：只上傳變動的區域，縮放和顯示都由顯示卡做。不能用時回傳 false。</summary>
         bool PaintGpu()
         {
+            uiStep = "GPU 顯示畫面";
             if (d2dFailed) return false;
             System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
             try
@@ -1399,6 +1446,7 @@ namespace RemoteControl
 
         void OnViewPaintGdi(PaintEventArgs e)
         {
+            uiStep = "CPU 顯示畫面";
             Graphics g = e.Graphics;
             lock (fbLock)
             {
@@ -1469,6 +1517,7 @@ namespace RemoteControl
         // ---- 遠端游標 ----
         void ApplyCursor()
         {
+            uiStep = "換游標";
             if (closing) return;
             if (!cursorVisible || curBmp == null)
             {
@@ -1644,10 +1693,23 @@ namespace RemoteControl
                                 }
                                 if (got)
                                 {
+                                    badVideo = 0;
                                     Interlocked.Increment(ref frames);
                                     Interlocked.Increment(ref netFrames);
                                     Interlocked.Add(ref netDecodeMs, dt.ElapsedMilliseconds);
                                     RequestRepaint(changed);
+                                }
+                                else if (++badVideo >= 20 && Environment.TickCount - lastVideoReset > 3000)
+                                {
+                                    // 連續 20 張解不出畫面（解碼器卡住或少了關鍵畫格）：畫面會一直停著。重建解碼器，請被控端送一張完整的
+                                    NetLog.Write("控制端：連續 " + badVideo + " 張解不出畫面（" + w + "x" + h + "，畫面 " + (fb == null ? "無" : fb.Width + "x" + fb.Height) + "），重建解碼器");
+                                    badVideo = 0; lastVideoReset = Environment.TickCount;
+                                    try { if (decoder != null) decoder.Dispose(); } catch { }
+                                    decoder = null;
+                                    try { decoder = new H264Decoder(); } catch (Exception ex) { NetLog.Write("控制端：H.264 解碼器無法重建: " + ex.Message); }
+                                    if (fb != null && (fb.Width != w || fb.Height != h))
+                                        lock (fbLock) { Bitmap old = fb; fb = new Bitmap(w, h, PixelFormat.Format32bppPArgb); old.Dispose(); if (disp != null) { disp.Dispose(); disp = null; } remoteW = w; remoteH = h; }
+                                    SendVideoMode();
                                 }
                                 ch.Send(new byte[] { Proto.Ack });
                                 break;
