@@ -170,6 +170,12 @@ var Devices = (function () {
   setFull();
   addEventListener('resize', setFull);
 
+  // 把網頁存在這台裝置裡（見 sw.js）：入口電腦關著也打得開，再直接連其他電腦
+  if (window.isSecureContext && navigator.serviceWorker) {
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(function (e) { console.warn('sw', e); });
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+  }
+
   return { SELF: SELF, full: full, list: list, find: find, selected: selected, select: select, pw: pw, setPw: setPw,
     wsUrl: wsUrl, httpBase: httpBase, render: render, normalize: normalize, needsFullName: needsFullName, isTailscale: isTailscale };
 })();

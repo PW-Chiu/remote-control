@@ -166,6 +166,9 @@ namespace RemoteControl
                     Reply(ns, "200 OK", "text/html; charset=utf-8", Resource("linux.html"));
                 else if (path == "/devices.js" || path == "/xterm.js" || path == "/addon-fit.js")
                     Reply(ns, "200 OK", "application/javascript; charset=utf-8", Resource(path.Substring(1)), path != "/devices.js");
+                else if (path == "/sw.js")
+                    Reply(ns, "200 OK", "application/javascript; charset=utf-8",
+                        Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(Resource("sw.js")).Replace("@VERSION@", PageVersion())));
                 else if (path == "/xterm.css")
                     Reply(ns, "200 OK", "text/css; charset=utf-8", Resource("xterm.css"), true);
                 else if (path == "/icon.png" || path.StartsWith("/icon.png?"))
@@ -223,6 +226,24 @@ namespace RemoteControl
             c.ReceiveTimeout = 20000;
             c.SendTimeout = 20000;
             server.RunSession(ch, ip + "（網頁）");
+        }
+
+        static string pageVersion;
+        /// <summary>網頁檔案內容的雜湊：有任何一個檔案改了，iPad 存的那份就會整套更新。</summary>
+        static string PageVersion()
+        {
+            if (pageVersion != null) return pageVersion;
+            using (SHA1 sha = SHA1.Create())
+            using (MemoryStream ms = new MemoryStream())
+            {
+                foreach (string n in new string[] { "web.html", "linux.html", "devices.js", "sw.js", "xterm.js", "addon-fit.js", "xterm.css", "web-icon.png" })
+                {
+                    byte[] b = Resource(n);
+                    ms.Write(b, 0, b.Length);
+                }
+                pageVersion = BitConverter.ToString(sha.ComputeHash(ms.ToArray())).Replace("-", "").Substring(0, 16).ToLowerInvariant();
+            }
+            return pageVersion;
         }
 
         static byte[] Resource(string name)

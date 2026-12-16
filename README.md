@@ -204,7 +204,7 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 - Open `http://<remote PC Tailscale IP>:5961` in Safari (port = main port + 1) and enter the password.
 - **Use Share → Add to Home Screen**: opened from the Home Screen it is full screen and swiping down does not exit.
 - **One icon for several PCs**: tap "+ Add a PC" on the sign-in screen and enter the other PC's name and Tailscale IP. While connected, use ☰ → "Switch PC".
-  - The PC that serves the page is the "entry PC": it must be on for the icon to open. The screen comes straight from the PC you chose, not through the entry PC. Use the PC that is on most often, and add a second icon from another PC as a backup.
+  - The PC that serves the page is the "entry PC". The screen comes straight from the PC you chose, not through the entry PC. With an icon made from the HTTPS address (see the microphone setup below), the page is stored on the iPad after you open it once while the entry PC is on, and the icon then works even when the entry PC is off. An icon made from an `http://` address needs the entry PC to be on.
   - The list and remembered passwords belong to that Home Screen icon, separate from Safari: add the icon first, then add PCs from inside it.
   - Always open it with the `http://` Tailscale address. Do not publish this page with a service such as Cloudflare Tunnel: its traffic looks like a local connection and bypasses the Tailscale-only rule.
 - ☰ menu (bottom left, in the black border): touch mode (trackpad / direct), quality, privacy mode, reset zoom, disconnect, language.
