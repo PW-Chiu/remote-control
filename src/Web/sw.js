@@ -19,7 +19,7 @@ self.addEventListener('activate', function (e) {
 
 self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== self.location.origin) return;
+  if (e.request.method !== 'GET' || u.origin !== self.location.origin || u.searchParams.has('ping')) return;   // ping：檢查這台有沒有上線，不能用存起來的
   var p = u.pathname === '/index.html' ? '/' : u.pathname;
   var f = FILES.filter(function (x) { return x.split('?')[0] === p; })[0];
   if (!f) return;

@@ -59,6 +59,38 @@ var Devices = (function () {
     ['device', 'linuxDevice'].forEach(function (k) { if (load(k, null) === id) save(k, null); });
   }
 
+  // ---------- 上線指示燈 ----------
+  // 載得到那台被控端的圖示 = 已上線。用圖片而不是 fetch：被控端沒開時 tailscale serve 仍會回 502，圖片才分得出來；
+  // 舊版被控端也能用，而且不會碰到密碼（不會被記成登入失敗）。
+  var PING_EVERY = 10000, PING_MAX = 6000, up = {};   // up[位址] = { on: true/false/undefined, at: 上次檢查, busy }
+  function lampText(on) { return on === undefined ? t('檢查中', 'Checking') : on ? t('已上線', 'Online') : t('未上線', 'Offline'); }
+  function paintLamp(el) {
+    var on = (up[el.dataset.addr] || {}).on;
+    el.className = 'lamp' + (on === undefined ? '' : on ? ' up' : ' down');
+    el.title = lampText(on); el.setAttribute('aria-label', lampText(on));
+  }
+  function ping(addr) {
+    var u = up[addr] = up[addr] || {}, now = Date.now();
+    if (u.busy || (u.at && now - u.at < PING_EVERY)) return;
+    u.busy = true;
+    var img = new Image(), timer = setTimeout(function () { end(false); }, PING_MAX);
+    function end(on) {
+      if (!img) return;
+      clearTimeout(timer); img.onload = img.onerror = null; img.src = ''; img = null;
+      u.busy = false; u.at = Date.now(); u.on = on;
+      [].forEach.call(document.querySelectorAll('.lamp'), function (el) { if (el.dataset.addr === addr) paintLamp(el); });
+    }
+    img.onload = function () { end(true); };
+    img.onerror = function () { end(false); };
+    img.src = location.protocol + '//' + addr + '/icon.png?ping=' + now;
+  }
+  // 只檢查看得到的清單：遠端操作中（清單收起來）或切到別的 App 時不發任何東西
+  function pingVisible() {
+    if (document.hidden) return;
+    [].forEach.call(document.querySelectorAll('.lamp'), function (el) { if (el.getClientRects().length) ping(el.dataset.addr); });
+  }
+  setInterval(pingVisible, 1000);
+
   // ---------- 畫面 ----------
   var css = document.createElement('style');
   css.textContent =
@@ -66,9 +98,11 @@ var Devices = (function () {
     '.dev{display:flex;align-items:stretch;flex:0 0 auto;border-radius:14px;background:rgba(255,255,255,.5);border:1.5px solid transparent;color:#111}' +
     '.dev.on{background:rgba(255,255,255,.9);border-color:#546278}' +
     '.dev button{border:0;background:none;color:inherit;font:inherit;cursor:pointer}' +
-    '.dev .go{flex:1;min-width:0;text-align:left;padding:8px 4px 8px 14px}' +
+    '.dev .go{flex:1;min-width:0;text-align:left;padding:8px 4px 8px 12px}' +
     '.dev b,.dev small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     '.dev b{font-weight:600}.dev small{font-size:12px;opacity:.62}' +
+    '.lamp{flex:0 0 auto;align-self:center;width:11px;height:11px;margin-left:14px;border-radius:50%;background:#a9afba}' +
+    '.lamp.up{background:#2fb457;box-shadow:0 0 0 3px rgba(47,180,87,.22)}.lamp.down{background:#d93a34;box-shadow:0 0 0 3px rgba(217,58,52,.18)}' +
     '.dev .ed{flex:0 0 46px;font-size:16px;opacity:.7}' +
     '.devadd{width:100%;padding:9px;margin:0 0 14px;border-radius:999px;border:1px solid rgba(0,0,0,.06);background:rgba(255,255,255,.62);color:#111;font:inherit;cursor:pointer}' +
     '.devs.dark .dev{background:rgba(255,255,255,.08);color:#fff}.devs.dark .dev.on{background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.5)}' +
@@ -88,6 +122,9 @@ var Devices = (function () {
     box.className = 'devs' + (o.dark ? ' dark' : '');
     list().forEach(function (d) {
       var row = document.createElement('div'); row.className = 'dev' + (d.id === o.current ? ' on' : '');
+      var lamp = document.createElement('span'); lamp.setAttribute('role', 'img'); lamp.dataset.addr = d.addr; paintLamp(lamp);
+      lamp.addEventListener('click', function () { o.onPick(d.id); });
+      row.appendChild(lamp);
       var go = document.createElement('button'); go.type = 'button'; go.className = 'go';
       go.setAttribute('aria-pressed', d.id === o.current ? 'true' : 'false');
       var b = document.createElement('b'), s = document.createElement('small');
@@ -104,6 +141,7 @@ var Devices = (function () {
       box.appendChild(row);
     });
     el.appendChild(box);
+    pingVisible();
     if (o.edit) {
       var add = document.createElement('button'); add.type = 'button'; add.className = 'devadd';
       add.textContent = t('＋ 新增電腦', '+ Add a PC');
