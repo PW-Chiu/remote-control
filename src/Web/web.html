@@ -515,6 +515,7 @@ function startSession() {
   $('login').style.display = 'none';
   document.documentElement.classList.add('dark');
   stage.style.display = 'block'; $('fab').style.display = 'flex'; $('kbBtn').style.display = 'flex';
+  try { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); } catch (e) {}
   $('wait').style.display = 'flex';
   $('privacy2').checked = prefs.privacy;
   $('quality').value = String(prefs.quality);
@@ -1091,6 +1092,43 @@ if (window.visualViewport) {
 }
 kb.addEventListener('focus', function () { resetKb(); showKeys(true); setTimeout(placeKeys, 300); });
 kb.addEventListener('blur', function () { showKeys(false); window.scrollTo(0, 0); });
+
+// 實體鍵盤（藍牙／外接）：沒開螢幕鍵盤時，按下／放開直接送到遠端（中文請用遠端電腦的輸入法）
+// Cmd 當成 Ctrl（跟上面一致），Option 是 Alt
+var HWMOD = { ShiftLeft: [16, 0], ShiftRight: [16, 0], ControlLeft: [17, 0], ControlRight: [17, 1], AltLeft: [18, 0], AltRight: [18, 1],
+  MetaLeft: [17, 0], MetaRight: [17, 1] };
+var hwDown = {};
+function hwTarget(e) {
+  if (stage.style.display !== 'block') return false;                // 還沒連線
+  var t = e.target;
+  if (t === kb) return false;                                        // 螢幕鍵盤開著：交給上面的處理
+  if (t && t !== document.body && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
+      && t.getClientRects().length) return false;                    // 正在選單裡打字
+  return true;
+}
+function hwRelease() {
+  for (var c in hwDown) if (hwDown.hasOwnProperty(c)) key(hwDown[c][0], false, !!hwDown[c][1]);
+  hwDown = {};
+}
+function capsTap() { key(20, true, false); key(20, false, false); }
+document.addEventListener('keydown', function (e) {
+  if (!hwTarget(e) || e.isComposing || e.keyCode === 229) return;
+  if (e.code === 'CapsLock') { e.preventDefault(); capsTap(); return; }  // iPad：開啟時只送按下、關閉時只送放開
+  var v = HWMOD[e.code] || vkOf(e);
+  if (!v) return;
+  e.preventDefault();
+  hwDown[e.code || e.key] = v;
+  key(v[0], true, !!v[1]);
+});
+document.addEventListener('keyup', function (e) {
+  if (!hwTarget(e)) return;
+  if (e.code === 'CapsLock') { e.preventDefault(); capsTap(); return; }
+  var id = e.code || e.key, v = hwDown[id];
+  if (v) { e.preventDefault(); delete hwDown[id]; key(v[0], false, !!v[1]); }
+  if (e.key === 'Meta') hwRelease();                                 // 按住 Cmd 時 iPad 不送其他鍵的放開：一起放掉，免得卡住
+});
+addEventListener('blur', hwRelease);
+document.addEventListener('visibilitychange', function () { if (document.hidden) hwRelease(); });
 
 // 按鈕在 touchend 處理並取消預設動作，鍵盤才不會因為焦點跑掉而收起
 function onTap(el, fn) {
