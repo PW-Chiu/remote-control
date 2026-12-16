@@ -188,6 +188,8 @@ namespace RemoteControl
         public int WebPort = -1;
         // 網頁版預設只接受 Tailscale 連線（密碼走 Tailscale 的加密通道）；1 = 也接受區域網路
         public bool WebAllowLan;
+        // 遠端操作 UAC 的安全桌面（以系統身分啟動小幫手）；host.ini 加 SecureDesktop=0 可關閉
+        public bool SecureDesktop = true;
         // 沒有操作時，小範圍動畫（轉圈、計時）每秒最多送幾張；0 = 不限制
         public int IdleFps = 5;
         // 收到的檔案存放位置（可在 host.ini 加 Inbox=路徑 自訂）
@@ -213,6 +215,7 @@ namespace RemoteControl
                 else if (k == "logdays") Log.KeepDays = Math.Max(0, int.Parse(v));
                 else if (k == "idlefps") c.IdleFps = Math.Max(0, Math.Min(60, int.Parse(v)));
                 else if (k == "weballowlan") c.WebAllowLan = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase);
+                else if (k == "securedesktop") c.SecureDesktop = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase));
             }
             if (c.Salt == null || c.Salt.Length != 16 || prot == null) throw new InvalidDataException(L.T("host.ini 不完整，請執行 RCHost.exe --setup", "host.ini is incomplete, please run RCHost.exe --setup"));
             // 金鑰用 Windows DPAPI 加密儲存，只有同一個 Windows 帳號能解開
@@ -390,6 +393,7 @@ namespace RemoteControl
 
             HostSession s = new HostSession(ch, cfg.Inbox);
             s.IdleFrameMs = cfg.IdleFps > 0 ? 1000 / cfg.IdleFps : 0;
+            s.UseSecureDesktop = cfg.SecureDesktop;
             s.RemoteIp = ip;
             NetLog.Write("===== 連線開始: " + ip + " =====");
             HostSession old;
@@ -436,6 +440,9 @@ namespace RemoteControl
         readonly System.Collections.Concurrent.BlockingCollection<byte[]> sendQ = new System.Collections.Concurrent.BlockingCollection<byte[]>();
         volatile int quality = 60;
         volatile bool forceFull = true;
+        public bool UseSecureDesktop;
+        SecureDesktop secureDesk;
+        bool wasSecure;
         public volatile bool OffOnExit = true;
         public volatile bool StoppedLocally;
 
@@ -538,6 +545,12 @@ namespace RemoteControl
             Thread tx = new Thread(SendLoop, 256 * 1024);
             tx.IsBackground = true;
             tx.Start();
+            if (UseSecureDesktop)
+            {
+                secureDesk = new SecureDesktop();
+                string se = secureDesk.Start();
+                if (se != null) { Log.Write("安全桌面功能無法啟用（不影響其他）: " + se); secureDesk = null; }
+            }
             try { Native.WakeDisplay(); CaptureLoop(); }
             catch (Exception ex) { if (running) Log.Write("Session 結束: " + ex.Message); }
             finally
@@ -548,6 +561,7 @@ namespace RemoteControl
                 // 斷線前最後幾秒的統計也寫下來（卡住後馬上斷線時才看得到）
                 try { if (clock.ElapsedMilliseconds - statStart >= 1000) LogStats(clock.ElapsedMilliseconds); } catch { }
                 ch.Dispose();
+                if (secureDesk != null) { secureDesk.Stop(); secureDesk = null; }
                 if (dx != null) { dx.Dispose(); dx = null; }
                 DisposeEncoder();
                 if (bmp != null) bmp.Dispose();
@@ -942,9 +956,21 @@ namespace RemoteControl
                 forceFull = true;
             }
 
+            // UAC 的安全桌面出現時，改用小幫手抓到的畫面（一般的 DXGI/GDI 抓不到那裡）
+            bool secureNow = secureDesk != null && secureDesk.Active;
+            if (secureNow != wasSecure)
+            {
+                wasSecure = secureNow;
+                needSeed = true; forceFull = true;
+                if (!secureNow) DisposeDx(0);
+            }
             Stopwatch t = Stopwatch.StartNew();
             bool changed = false;
-            if (dx == null && Environment.TickCount - dxRetryAt >= 0)
+            if (secureNow)
+            {
+                if (secureDesk.ReadFrame(fullBuf, screen)) { changed = true; haveImage = true; needSeed = false; }
+            }
+            if (!secureNow && dx == null && Environment.TickCount - dxRetryAt >= 0)
             {
                 try { dx = new DxgiCapture(screen); needSeed = !haveImage; lastDxFrame = now; }
                 catch (Exception ex)
@@ -958,12 +984,12 @@ namespace RemoteControl
             }
             bool gdiMode = now < gdiUntil;
             // DXGI 超過 1 秒沒新畫面：用 GDI 抽查一次，若畫面其實有變，代表 DXGI 停住了（多半是螢幕被關掉）
-            bool probe = dx != null && !needSeed && !gdiMode && now - lastDxFrame > 1000 && now - lastGdi >= 2000;
+            bool probe = !secureNow && dx != null && !needSeed && !gdiMode && now - lastDxFrame > 1000 && now - lastGdi >= 2000;
             if (now - dxWinStart >= 1000) { dxRate = (int)(dxWinFrames * 1000 / Math.Max(1, now - dxWinStart)); dxWinFrames = 0; dxWinStart = now; }
             // DXGI 只給很少新畫面（每秒不到 10 張）：每秒用 GDI 抽查一次。播影片時 DXGI 有時只回報游標、進度條這種小更新，
             // 影片本身的畫面卻沒更新（顯示卡直接疊加顯示影片時），遠端看起來就像掉幀
-            bool slowProbe = dx != null && !needSeed && !gdiMode && dxRate < 10 && now - lastGdi >= 1000;
-            if (dx != null && !needSeed && !gdiMode)
+            bool slowProbe = !secureNow && dx != null && !needSeed && !gdiMode && dxRate < 10 && now - lastGdi >= 1000;
+            if (!secureNow && dx != null && !needSeed && !gdiMode)
             {
                 try
                 {
@@ -1003,7 +1029,7 @@ namespace RemoteControl
                     }
                 }
             }
-            if (dx == null || needSeed || gdiMode || probe)
+            if (!secureNow && (dx == null || needSeed || gdiMode || probe))
             {
                 int len = fullBuf.Length;
                 if (probe)
@@ -1245,7 +1271,9 @@ namespace RemoteControl
                         case Proto.MouseMove:
                             {
                                 int dv = div;
-                                Native.MouseMove(r.ReadInt32() * dv, r.ReadInt32() * dv, screen);
+                                int mx = r.ReadInt32() * dv, my = r.ReadInt32() * dv;
+                                if (secureDesk != null && secureDesk.Active) secureDesk.SendMove(mx, my);
+                                else Native.MouseMove(mx, my, screen);
                                 break;
                             }
                         case Proto.MouseButton:
@@ -1253,19 +1281,24 @@ namespace RemoteControl
                                 byte b = r.ReadByte(); bool down = r.ReadBoolean();
                                 int dv = div;
                                 int x = r.ReadInt32() * dv, y = r.ReadInt32() * dv;
-                                Native.MouseMove(x, y, screen);
-                                Native.MouseButton(b, down);
+                                if (secureDesk != null && secureDesk.Active) secureDesk.SendButton(b, down, x, y);
+                                else { Native.MouseMove(x, y, screen); Native.MouseButton(b, down); }
                                 break;
                             }
                         case Proto.MouseWheel:
                             {
                                 int delta = r.ReadInt32(); bool hor = r.ReadBoolean();
-                                Native.MouseWheel(delta, hor);
+                                if (secureDesk != null && secureDesk.Active) secureDesk.SendWheel(delta, hor);
+                                else Native.MouseWheel(delta, hor);
                                 break;
                             }
                         case Proto.Key:
-                            Native.Key(r.ReadUInt16(), r.ReadBoolean(), r.ReadBoolean());
-                            break;
+                            {
+                                ushort vk = r.ReadUInt16(); bool kd = r.ReadBoolean(), ke = r.ReadBoolean();
+                                if (secureDesk != null && secureDesk.Active) secureDesk.SendKey(vk, kd, ke);
+                                else Native.Key(vk, kd, ke);
+                                break;
+                            }
                         case Proto.KeyText:
                             Native.TypeText(r.ReadString());
                             break;

@@ -291,8 +291,9 @@ powercfg /requests
 - 被控端只保存經 DPAPI 加密的金鑰，不保存明文密碼。
 
 ## 限制
-- 無法操作 Windows 鎖定畫面、登入畫面、UAC 安全桌面（Windows 對一般程式的限制）。被控端請不要鎖定畫面，或關閉 UAC 的「安全桌面」提示。
-- 不支援 Ctrl+Alt+Del、遠端聲音播放到控制端。
+- UAC 提示（「是否允許此應用程式變更您的裝置」）可以遠端看到並點選：RCHost 以系統管理員執行，會啟動一個小小的 SYSTEM 幫手（`RCHelper.exe`，已內建在 RCHost 裡，不用另外安裝）來擷取並操作 UAC 的安全桌面，提示出現時會自動切換。若要關閉，在 `host.ini` 加上 `SecureDesktop=0`。
+- 仍無法操作 Windows 鎖定畫面，或還沒有人登入前的登入畫面。被控端請不要鎖定畫面。
+- 不支援 Ctrl+Alt+Del。
 - 畫面用 JPEG 差異傳輸，適合一般操作，不適合看影片、玩遊戲。
 
 ## 連 Linux（SSH）：檔案欄 + 終端機

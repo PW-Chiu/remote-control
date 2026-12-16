@@ -337,8 +337,9 @@ On the iPad web client, tap "**Linux (SSH)**" on the sign-in screen or in the â˜
 - The host only stores a DPAPI-encrypted key, never the plain password.
 
 ## Limitations
-- Cannot control the Windows lock screen, sign-in screen or UAC secure desktop (a Windows restriction for normal programs). Do not lock the remote PC, or disable the UAC "secure desktop" prompt there.
-- No Ctrl+Alt+Del, and no remote audio playback to the client.
+- UAC prompts ("Do you want to allow this app to make changes?") can be seen and clicked remotely: RCHost runs as administrator and starts a small SYSTEM helper (`RCHelper.exe`, bundled inside RCHost â€” nothing extra to install) that captures and controls the UAC secure desktop. It appears automatically while a UAC prompt is up. To turn it off, add `SecureDesktop=0` to `host.ini`.
+- Still cannot control the Windows lock screen or the sign-in screen (before anyone is logged in). Do not lock the remote PC.
+- No Ctrl+Alt+Del.
 - The screen is sent as JPEG diffs: fine for normal work, not for video or games.
 
 ## Change password / uninstall
