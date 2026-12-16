@@ -2,12 +2,18 @@
 // 所以主畫面只要一個圖示。清單和記住的密碼只存在這台裝置的瀏覽器裡。
 'use strict';
 var Devices = (function () {
-  var SELF = 'self', WEB_PORT = 5961;
+  var SELF = 'self', WEB_PORT = 5961, HTTPS = location.protocol === 'https:';
   function load(k, d) { try { var v = localStorage.getItem('rc.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
   function save(k, v) { try { if (v === null) localStorage.removeItem('rc.' + k); else localStorage.setItem('rc.' + k, JSON.stringify(v)); } catch (e) {} }
   function t(zh, en) { return load('lang', /^zh/i.test(navigator.language || '') ? 'zh' : 'en') === 'en' ? en : zh; }
 
-  function others() { var a = load('devices', []); return Array.isArray(a) ? a : []; }
+  // 用 HTTPS 開網頁時，其他電腦也要走它們的 HTTPS（tailscale serve，443 埠，不用寫）；5961 只會講 HTTP，一定連不上。
+  // 以前存成 :5961 的也在這裡改掉，不用重新輸入
+  function fixPort(addr) { return HTTPS ? String(addr).replace(/:(5961|443)$/, '') : addr; }
+  function others() {
+    var a = load('devices', []);
+    return Array.isArray(a) ? a.map(function (d) { return { id: d.id, name: d.name, addr: fixPort(d.addr) }; }) : [];
+  }
   function list() {
     return [{ id: SELF, name: load('selfName', '') || t('入口電腦', 'Entry PC'), addr: location.host }].concat(others());
   }
@@ -25,15 +31,17 @@ var Devices = (function () {
     save('devPw', m);
   }
 
-  // 「100.1.2.3」「http://100.1.2.3:5961/」「my-pc」都可以；沒寫埠就用 5961。格式不對回傳 null
+  // 「100.1.2.3」「http://100.1.2.3:5961/」「my-pc」都可以；沒寫埠就用 5961（HTTPS 用 443）。格式不對回傳 null
   function normalize(s) {
     s = String(s).trim().replace(/^[a-z]+:\/\//i, '').replace(/[\/?#].*$/, '').toLowerCase();
     var m = /^(\[[0-9a-f:]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::(\d{1,5}))?$/.exec(s);
     if (!m) return null;
     if (/^[\d.]+$/.test(m[1]) && !(/^\d{1,3}(\.\d{1,3}){3}$/.test(m[1]) && m[1].split('.').every(function (n) { return +n < 256; }))) return null;
     var port = m[2] ? +m[2] : WEB_PORT;
-    return port > 0 && port < 65536 ? m[1] + ':' + port : null;
+    return port > 0 && port < 65536 ? fixPort(m[1] + ':' + port) : null;
   }
+  // HTTPS 憑證只認完整名稱：IP 和短名稱（my-pc）一定連不上
+  function needsFullName(addr) { var h = addr.replace(/:\d+$/, ''); return HTTPS && (h.charAt(0) === '[' || /^[\d.]+$/.test(h) || h.indexOf('.') < 0); }
   // 密碼靠 Tailscale 加密：不是 Tailscale 的位址要先提醒
   function isTailscale(addr) {
     var h = addr.replace(/:\d+$/, ''), m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
@@ -41,7 +49,7 @@ var Devices = (function () {
     return h.indexOf('[fd7a:115c:a1e0:') === 0 || /\.ts\.net$/.test(h) || h.indexOf('.') < 0;
   }
 
-  function wsUrl(id, path) { return (location.protocol === 'https:' ? 'wss://' : 'ws://') + find(id).addr + path; }
+  function wsUrl(id, path) { return (HTTPS ? 'wss://' : 'ws://') + find(id).addr + path; }
   function httpBase(id) { return id === SELF ? '' : location.protocol + '//' + find(id).addr; }
 
   function remove(id) {
@@ -117,7 +125,9 @@ var Devices = (function () {
     }
     var h = document.createElement('h2'); h.textContent = d ? t('修改電腦', 'Edit PC') : t('新增電腦', 'Add a PC'); f.appendChild(h);
     var name = field(t('名稱', 'Name'), d ? d.name : '', t('例如：實驗室電腦', 'e.g. Lab PC'));
-    var addr = field(t('Tailscale IP（網頁版的埠通常是 5961，可不填）', 'Tailscale IP (web port is usually 5961, optional)'), d ? d.addr : '', '100.x.x.x');
+    var addr = HTTPS
+      ? field(t('HTTPS 網址（那台電腦也要先啟用 HTTPS）', 'HTTPS address (HTTPS must be set up on that PC too)'), d ? d.addr : '', 'my-pc.xxxx.ts.net')
+      : field(t('Tailscale IP（網頁版的埠通常是 5961，可不填）', 'Tailscale IP (web port is usually 5961, optional)'), d ? d.addr : '', '100.x.x.x');
     addr.inputMode = 'url'; name.maxLength = 40;
     if (self) addr.disabled = true;
     var m = document.createElement('div'); m.className = 'm'; m.setAttribute('role', 'alert'); f.appendChild(m);
@@ -134,6 +144,7 @@ var Devices = (function () {
       var n = name.value.trim();
       if (self) { save('selfName', n || null); w.remove(); done(SELF); return; }
       var a = normalize(addr.value);
+      if (HTTPS && (!a || needsFullName(a))) { m.textContent = t('請輸入那台電腦的完整 HTTPS 網址，像 my-pc.xxxx.ts.net（不能用 IP）', 'Enter the full HTTPS address of that PC, such as my-pc.xxxx.ts.net (an IP will not work)'); return; }
       if (!a) { m.textContent = t('位址格式不對，請輸入像 100.64.1.2 的 Tailscale IP', 'Invalid address. Enter a Tailscale IP such as 100.64.1.2'); return; }
       if (list().some(function (x) { return x.addr === a && (!d || x.id !== d.id); })) { m.textContent = t('這台電腦已經在清單裡', 'This PC is already in the list'); return; }
       if (!isTailscale(a) && !confirm(t('這不是 Tailscale 位址，連線密碼和畫面不會加密。確定要儲存嗎？', 'This is not a Tailscale address, so the password and screen would not be encrypted. Save anyway?'))) return;
@@ -160,5 +171,5 @@ var Devices = (function () {
   addEventListener('resize', setFull);
 
   return { SELF: SELF, full: full, list: list, find: find, selected: selected, select: select, pw: pw, setPw: setPw,
-    wsUrl: wsUrl, httpBase: httpBase, render: render, normalize: normalize, isTailscale: isTailscale };
+    wsUrl: wsUrl, httpBase: httpBase, render: render, normalize: normalize, needsFullName: needsFullName, isTailscale: isTailscale };
 })();
