@@ -46,6 +46,15 @@ namespace RemoteControlHelper
         static int Main(string[] args)
         {
             logPath = Environment.GetEnvironmentVariable("RCHELPER_LOG");
+            if (logPath == null && args.Length >= 1 && args[0] == "--pipe")
+            {
+                try
+                {
+                    logPath = Path.Combine(Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location), "RCHelper.log");
+                    if (File.Exists(logPath) && new FileInfo(logPath).Length > 512 * 1024) File.Delete(logPath);
+                }
+                catch { logPath = null; }
+            }
             try { if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) SetProcessDPIAware(); } catch { try { SetProcessDPIAware(); } catch { } }
             try
             {
@@ -179,6 +188,7 @@ namespace RemoteControlHelper
                 while (running && pipe.IsConnected)
                 {
                     byte op = r.ReadByte();
+                    if (!testMode && op != (byte)'X') AttachInput();
                     switch ((char)op)
                     {
                         case 'M': { int x = r.ReadInt32(), y = r.ReadInt32(); if (testMode) Log("IN M " + x + " " + y); else MouseMove(x, y); break; }
@@ -195,6 +205,26 @@ namespace RemoteControlHelper
             running = false;
         }
 
+        // 擷取執行緒切過去不算數：每條執行緒要自己 SetThreadDesktop，輸入才送得進安全桌面
+        static IntPtr inputDesk;
+        static string inputDeskName;
+        static void AttachInput()
+        {
+            IntPtr d = OpenInputDesktop(0, false, GENERIC_ALL);
+            if (d == IntPtr.Zero) { LogLimited("打不開輸入桌面: " + Marshal.GetLastWin32Error()); return; }
+            if (SetThreadDesktop(d))
+            {
+                if (inputDesk != IntPtr.Zero) CloseDesktop(inputDesk);
+                inputDesk = d;
+                string n = DesktopName(d);
+                if (n != inputDeskName) { inputDeskName = n; Log("輸入執行緒切到桌面: " + n); }
+            }
+            else { LogLimited("輸入執行緒切換桌面失敗: " + Marshal.GetLastWin32Error()); CloseDesktop(d); }
+        }
+
+        static int logBudget = 50;
+        static void LogLimited(string s) { if (logBudget > 0) { logBudget--; Log(s); } }
+
         static void SendStatus(bool on)
         {
             try { lock (pipeLock) { pout.Write((byte)'S'); pout.Write((byte)(on ? 1 : 0)); pout.Flush(); } }
@@ -206,15 +236,17 @@ namespace RemoteControlHelper
         {
             IntPtr d = OpenInputDesktop(0, false, DESKTOP_READOBJECTS);
             if (d == IntPtr.Zero) return null;
-            try
-            {
-                byte[] b = new byte[256];
-                uint need;
-                if (!GetUserObjectInformationW(d, UOI_NAME, b, (uint)b.Length, out need)) return null;
-                int n = 0; while (n + 1 < b.Length && (b[n] != 0 || b[n + 1] != 0)) n += 2;
-                return Encoding.Unicode.GetString(b, 0, n);
-            }
+            try { return DesktopName(d); }
             finally { CloseDesktop(d); }
+        }
+
+        static string DesktopName(IntPtr d)
+        {
+            byte[] b = new byte[256];
+            uint need;
+            if (!GetUserObjectInformationW(d, UOI_NAME, b, (uint)b.Length, out need)) return null;
+            int n = 0; while (n + 1 < b.Length && (b[n] != 0 || b[n + 1] != 0)) n += 2;
+            return Encoding.Unicode.GetString(b, 0, n);
         }
 
         static string WindowsIdentityName()
@@ -234,9 +266,12 @@ namespace RemoteControlHelper
             IntPtr prev = GetThreadDesktop(GetCurrentThreadId());
             bool sw = SetThreadDesktop(d);
             Console.WriteLine("SetThreadDesktop to hidden: " + sw + " (now " + InputDesktopName() + " is still input; thread is on hidden)");
-            // 在隱藏桌面送一個按鍵不會打擾使用者（這個桌面沒顯示出來）
-            Key(0x41, true, false); Key(0x41, false, false);
-            Console.WriteLine("SendInput on hidden desktop: ok (no exception)");
+            INPUT z = new INPUT(); z.type = 0; z.u.mi.dwFlags = 0x0001;   // 相對移動 0,0：游標不會動
+            uint before = SendInput(1, new INPUT[] { z }, Marshal.SizeOf(typeof(INPUT)));
+            Console.WriteLine("SendInput while thread is NOT on the input desktop: " + before + " (expect 0 = blocked, this was the bug)");
+            AttachInput();
+            uint after = SendInput(1, new INPUT[] { z }, Marshal.SizeOf(typeof(INPUT)));
+            Console.WriteLine("after AttachInput (thread on " + DesktopName(GetThreadDesktop(GetCurrentThreadId())) + "): " + after + " (expect 1)");
             SetThreadDesktop(prev);
             CloseDesktop(d);
             // 擷取機制：用記憶體點陣圖（不碰真實螢幕）驗證 GetDIBits 寫出的像素
@@ -291,7 +326,12 @@ namespace RemoteControlHelper
         [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
         [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
 
-        static void SendOne(INPUT i) { SendInput(1, new INPUT[] { i }, Marshal.SizeOf(typeof(INPUT))); }
+        static uint SendOne(INPUT i)
+        {
+            uint n = SendInput(1, new INPUT[] { i }, Marshal.SizeOf(typeof(INPUT)));
+            if (n == 0) LogLimited("SendInput 失敗: " + Marshal.GetLastWin32Error());
+            return n;
+        }
 
         static void MouseMove(int x, int y)
         {
