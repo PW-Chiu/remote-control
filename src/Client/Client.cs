@@ -684,10 +684,10 @@ namespace RemoteControl
         int quality;
         bool privacy, offOnExit, highQuality = ClientSettings.HighQuality;
         int fpsLimit = ClientSettings.Fps;
-        readonly ToolStripButton privacyBtn = new ToolStripButton();
-        readonly ToolStripButton hqBtn = new ToolStripButton();
-        readonly ToolStripButton matchBtn = new ToolStripButton();
-        readonly ToolStripButton videoBtn = new ToolStripButton();
+        readonly ToolStripMenuItem privacyBtn = new ToolStripMenuItem();
+        readonly ToolStripMenuItem hqBtn = new ToolStripMenuItem();
+        readonly ToolStripMenuItem matchBtn = new ToolStripMenuItem();
+        readonly ToolStripMenuItem videoBtn = new ToolStripMenuItem();
         bool videoWanted = ClientSettings.GpuStream, canVideo, videoOn;
         string videoInfo = "";
         H264Decoder decoder;    // 只在接收執行緒使用
@@ -744,7 +744,7 @@ namespace RemoteControl
             bool shown = videoWanted && canVideo;
             videoBtn.Checked = shown;
             videoBtn.Enabled = canVideo;
-            videoBtn.Text = (shown ? "☑ " : "☐ ") + L.T("顯示卡串流", "GPU streaming") + (shown && videoOn ? L.T("（使用中）", " (on)") : "");
+            videoBtn.Text = L.T("顯示卡串流", "GPU streaming") + (shown && videoOn ? L.T("（使用中）", " (on)") : "");
             videoBtn.ToolTipText = !canVideo ? L.T("這台電腦無法解 H.264：", "This PC can't decode H.264: ") + videoInfo
                 : shown && videoOn ? L.T("遠端用顯示卡壓縮畫面：", "The remote PC compresses the screen on its GPU: ") + videoInfo
                 : shown && videoInfo.Length > 0 ? L.T("遠端無法使用，已改用一般方式：", "Not available on the remote PC, using the normal way: ") + videoInfo
@@ -770,7 +770,7 @@ namespace RemoteControl
         void UpdateMatchButton()
         {
             matchBtn.Checked = matchRes;
-            matchBtn.Text = matchRes ? L.T("☑ 自動配合解析度", "☑ Match resolution") : L.T("☐ 自動配合解析度", "☐ Match resolution");
+            matchBtn.Text = L.T("自動配合解析度", "Match resolution");
             matchBtn.ToolTipText = L.T("勾選後：連線期間把遠端螢幕改成最適合這個視窗的解析度（文字不必縮小、最清楚），斷線後自動改回。",
                 "When on: while connected, the remote screen switches to the resolution that best fits this window (no shrinking, sharpest text) and switches back when you disconnect.");
         }
@@ -783,13 +783,13 @@ namespace RemoteControl
         void UpdateHqButton()
         {
             hqBtn.Checked = highQuality;
-            hqBtn.Text = highQuality ? L.T("☑ 高畫質模式", "☑ High quality mode") : L.T("☐ 高畫質模式", "☐ High quality mode");
+            hqBtn.Text = L.T("高畫質模式", "High quality mode");
             hqBtn.ToolTipText = L.T("勾選後：顯示卡串流改成接近無損（1080p 最多約 60 Mbps，網路跟不上時自動降低）；一般方式下移動中的畫面也是清晰的、網路慢也不降解析度。網路不好時請取消勾選。",
                 "When on: GPU streaming becomes near lossless (up to about 60 Mbps at 1080p, lowered automatically when the network cannot keep up); in the normal way moving content stays sharp and resolution is never lowered. Turn it off on a poor network.");
         }
 
         // ---- 遠端聲音：被控端正在播放的聲音傳過來，在這台的喇叭播 ----
-        readonly ToolStripButton soundBtn = new ToolStripButton();
+        readonly ToolStripMenuItem soundBtn = new ToolStripMenuItem();
         bool soundWanted = ClientSettings.RemoteSound;
         readonly SoundPlayer soundPlayer = new SoundPlayer();
         bool soundErrLogged;
@@ -808,13 +808,14 @@ namespace RemoteControl
         }
 
         // ---- 麥克風：把這台的麥克風聲音即時送到遠端（遠端需安裝 VB-Audio Virtual Cable） ----
-        readonly ToolStripButton micBtn = new ToolStripButton();
+        readonly ToolStripMenuItem micBtn = new ToolStripMenuItem();
         MicCapture micCapture;
 
         void UpdateMicButton()
         {
             micBtn.Checked = micCapture != null;
             micBtn.Text = micCapture != null ? L.T("麥克風：開（傳到遠端）", "Mic: ON (sent to remote)") : L.T("麥克風：關", "Mic: OFF");
+            UpdateAudioMenu();
         }
 
         void StartMic()
@@ -845,6 +846,39 @@ namespace RemoteControl
         {
             privacyBtn.Checked = privacy;
             privacyBtn.Text = privacy ? L.T("隱私模式：開（對方黑屏）", "Privacy: ON (remote is black)") : L.T("隱私模式：關", "Privacy: OFF");
+            UpdateAudioMenu();
+        }
+
+        // 隱私模式、麥克風、遠端聲音收在同一格；隱私模式或麥克風開著時直接寫在格子上，不用點開也看得到
+        readonly ToolStripDropDownButton audioMenu = new ToolStripDropDownButton();
+
+        void UpdateAudioMenu()
+        {
+            bool mic = micCapture != null;
+            string on = privacy && mic ? L.T("（隱私、麥克風開）", " (privacy, mic on)")
+                : privacy ? L.T("（隱私開）", " (privacy on)")
+                : mic ? L.T("（麥克風開）", " (mic on)") : "";
+            audioMenu.Text = L.T("隱私／聲音", "Privacy / Sound") + on;
+        }
+
+        /// <summary>選單裡的單選項目：選了哪個就勾哪個。</summary>
+        void AddChoices(ToolStripDropDownButton menu, string[] names, int selected, string tip, Action<int> pick)
+        {
+            ToolStripMenuItem[] items = new ToolStripMenuItem[names.Length];
+            for (int i = 0; i < names.Length; i++)
+            {
+                int n = i;
+                items[i] = new ToolStripMenuItem(names[i]);
+                items[i].Checked = i == selected;
+                items[i].ToolTipText = tip;
+                items[i].Click += delegate
+                {
+                    for (int k = 0; k < items.Length; k++) items[k].Checked = k == n;
+                    pick(n);
+                    view.Focus();
+                };
+                menu.DropDownItems.Add(items[i]);
+            }
         }
 
         public ViewerForm(SecureChannel ch, string addr, int quality, bool privacy, bool offOnExit)
@@ -878,48 +912,33 @@ namespace RemoteControl
             };
 
             bar.GripStyle = ToolStripGripStyle.Hidden;
-            AddButton(L.T("全螢幕 (Ctrl+Alt+F)", "Full screen (Ctrl+Alt+F)"), ToggleFullscreen);
+            AddButton(L.T("全螢幕", "Full screen"), ToggleFullscreen).ToolTipText = "Ctrl+Alt+F";
             bar.Items.Add(new ToolStripSeparator());
-            ToolStripButton clipUp = AddButton(L.T("把我複製的文字送到遠端", "Send my copied text to remote"), delegate
+            ToolStripButton clipUp = AddButton(L.T("送出文字", "Send text"), delegate
             {
                 string t = Clipboard.ContainsText() ? Clipboard.GetText() : "";
                 Send(Msg.Build(Proto.ClipSet, delegate (BinaryWriter w) { w.Write(t); }));
             });
-            ToolStripButton clipDown = AddButton(L.T("拿回遠端複製的文字", "Get text copied on remote"), delegate { Send(new byte[] { Proto.ClipGet }); });
+            ToolStripButton clipDown = AddButton(L.T("拿回文字", "Get text"), delegate { Send(new byte[] { Proto.ClipGet }); });
             clipUp.ToolTipText = L.T("先在這台電腦複製（Ctrl+C）一段文字，按這裡送過去，再到遠端按 Ctrl+V 貼上", "Copy text on this PC (Ctrl+C), click here, then press Ctrl+V on the remote PC to paste it");
             clipDown.ToolTipText = L.T("先在遠端複製（Ctrl+C）一段文字，按這裡拿回來，再到這台電腦按 Ctrl+V 貼上", "Copy text on the remote PC (Ctrl+C), click here, then press Ctrl+V on this PC to paste it");
             bar.Items.Add(new ToolStripSeparator());
-            AddButton(L.T("Win 鍵", "Win key"), delegate { SendKey(0x5B, true, true); SendKey(0x5B, false, true); });
-            AddButton("Ctrl+Shift+Esc", delegate
-            {
-                SendKey(0x11, true, false); SendKey(0x10, true, false); SendKey(0x1B, true, false);
-                SendKey(0x1B, false, false); SendKey(0x10, false, false); SendKey(0x11, false, false);
-            });
-            bar.Items.Add(new ToolStripSeparator());
-            ToolStripComboBox q = new ToolStripComboBox();
-            q.DropDownStyle = ComboBoxStyle.DropDownList;
-            q.Items.AddRange(new object[] { L.T("畫質: 高", "Quality: High"), L.T("畫質: 中", "Quality: Medium"), L.T("畫質: 低", "Quality: Low") });
-            q.SelectedIndex = quality >= 80 ? 0 : quality >= 60 ? 1 : 2;
-            q.SelectedIndexChanged += delegate
-            {
-                this.quality = q.SelectedIndex == 0 ? 80 : q.SelectedIndex == 1 ? 60 : 40;
-                SendSettings();
-                view.Focus();
-            };
-            bar.Items.Add(q);
-            ToolStripComboBox fpsBox = new ToolStripComboBox();
-            fpsBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            fpsBox.Items.AddRange(new object[] { L.T("上限 60 fps", "Max 60 fps"), L.T("上限 30 fps", "Max 30 fps") });
-            fpsBox.SelectedIndex = fpsLimit == 30 ? 1 : 0;
-            fpsBox.ToolTipText = L.T("每秒最多傳幾張畫面。網路或電腦比較慢時選 30，比較穩定。", "Most frames per second. Choose 30 on a slower network or PC for steadier playback.");
-            fpsBox.SelectedIndexChanged += delegate
-            {
-                fpsLimit = fpsBox.SelectedIndex == 1 ? 30 : 60;
-                ClientSettings.Fps = fpsLimit;
-                SendSettings();
-                view.Focus();
-            };
-            bar.Items.Add(fpsBox);
+            ToolStripDropDownButton picMenu = new ToolStripDropDownButton(L.T("畫質", "Picture"));
+            AddChoices(picMenu, new string[] { L.T("畫質：高", "Quality: High"), L.T("畫質：中", "Quality: Medium"), L.T("畫質：低", "Quality: Low") },
+                quality >= 80 ? 0 : quality >= 60 ? 1 : 2, "", delegate (int n)
+                {
+                    this.quality = n == 0 ? 80 : n == 1 ? 60 : 40;
+                    SendSettings();
+                });
+            picMenu.DropDownItems.Add(new ToolStripSeparator());
+            AddChoices(picMenu, new string[] { L.T("上限 60 fps", "Max 60 fps"), L.T("上限 30 fps", "Max 30 fps") }, fpsLimit == 30 ? 1 : 0,
+                L.T("每秒最多傳幾張畫面。網路或電腦比較慢時選 30，比較穩定。", "Most frames per second. Choose 30 on a slower network or PC for steadier playback."), delegate (int n)
+                {
+                    fpsLimit = n == 1 ? 30 : 60;
+                    ClientSettings.Fps = fpsLimit;
+                    SendSettings();
+                });
+            picMenu.DropDownItems.Add(new ToolStripSeparator());
             UpdateHqButton();
             hqBtn.Click += delegate
             {
@@ -929,7 +948,7 @@ namespace RemoteControl
                 SendSettings();
                 view.Focus();
             };
-            bar.Items.Add(hqBtn);
+            picMenu.DropDownItems.Add(hqBtn);
             UpdateSmoothButton();
             smoothBtn.Click += delegate
             {
@@ -939,7 +958,7 @@ namespace RemoteControl
                 UpdateSmoothButton();
                 view.Focus();
             };
-            bar.Items.Add(smoothBtn);
+            picMenu.DropDownItems.Add(smoothBtn);
             UpdateMatchButton();
             matchBtn.Click += delegate
             {
@@ -949,7 +968,7 @@ namespace RemoteControl
                 SendViewSize(true);
                 view.Focus();
             };
-            bar.Items.Add(matchBtn);
+            picMenu.DropDownItems.Add(matchBtn);
             UpdateVideoButton();
             videoBtn.Click += delegate
             {
@@ -960,12 +979,12 @@ namespace RemoteControl
                 SendVideoMode();
                 view.Focus();
             };
-            bar.Items.Add(videoBtn);
+            picMenu.DropDownItems.Add(videoBtn);
+            bar.Items.Add(picMenu);
             // 視窗大小變了（含全螢幕切換）：停下來 0.8 秒後才通知被控端，拖拉邊框時不會一直換解析度
             viewSizeTimer.Interval = 800;
             viewSizeTimer.Tick += delegate { viewSizeTimer.Stop(); if (!closing && !IsDisposed) SendViewSize(false); };
             view.Resize += delegate { if (closing || IsDisposed) return; viewSizeTimer.Stop(); viewSizeTimer.Start(); };
-            bar.Items.Add(new ToolStripSeparator());
             UpdatePrivacyButton();
             privacyBtn.Click += delegate
             {
@@ -974,15 +993,14 @@ namespace RemoteControl
                 SendSettings();
                 view.Focus();
             };
-            bar.Items.Add(privacyBtn);
-            bar.Items.Add(new ToolStripSeparator());
+            audioMenu.DropDownItems.Add(privacyBtn);
             UpdateMicButton();
             micBtn.Click += delegate
             {
                 if (micCapture == null) StartMic(); else StopMic(true);
                 view.Focus();
             };
-            bar.Items.Add(micBtn);
+            audioMenu.DropDownItems.Add(micBtn);
             UpdateSoundButton();
             soundBtn.Click += delegate
             {
@@ -993,8 +1011,8 @@ namespace RemoteControl
                 UpdateSoundButton();
                 view.Focus();
             };
-            bar.Items.Add(soundBtn);
-            bar.Items.Add(new ToolStripSeparator());
+            audioMenu.DropDownItems.Add(soundBtn);
+            bar.Items.Add(audioMenu);
 
             // ---- 檔案傳輸 ----
             ToolStripDropDownButton fileMenu = new ToolStripDropDownButton(L.T("檔案傳輸", "File transfer"));
@@ -1029,6 +1047,19 @@ namespace RemoteControl
                 FileMsg.OpenFolder(LocalInbox);
             });
             bar.Items.Add(fileMenu);
+            ToolStripDropDownButton keyMenu = new ToolStripDropDownButton(L.T("遠端按鍵", "Remote keys"));
+            keyMenu.DropDownItems.Add(L.T("打開遠端的開始功能表（Win 鍵）", "Open the remote Start menu (Win key)"), null, delegate
+            {
+                SendKey(0x5B, true, true); SendKey(0x5B, false, true);
+                view.Focus();
+            });
+            keyMenu.DropDownItems.Add(L.T("打開遠端的工作管理員（Ctrl+Shift+Esc）", "Open the remote Task Manager (Ctrl+Shift+Esc)"), null, delegate
+            {
+                SendKey(0x11, true, false); SendKey(0x10, true, false); SendKey(0x1B, true, false);
+                SendKey(0x1B, false, false); SendKey(0x10, false, false); SendKey(0x11, false, false);
+                view.Focus();
+            });
+            bar.Items.Add(keyMenu);
             ToolStripDropDownButton netMenu = new ToolStripDropDownButton(L.T("網路紀錄", "Network log"));
             netMenu.DropDownItems.Add(L.T("標記：現在很卡", "Mark: it is slow now"), null, MarkSlow);
             netMenu.DropDownItems.Add(L.T("開啟這台電腦的紀錄", "Open the log on this PC"), null, delegate { NetLog.Open(); });
@@ -1791,7 +1822,7 @@ namespace RemoteControl
         readonly AutoResetEvent vqEvent = new AutoResetEvent(false);
         volatile bool smoothOn, playerStop;
         bool smoothWanted = ClientSettings.Smooth;
-        readonly ToolStripButton smoothBtn = new ToolStripButton();
+        readonly ToolStripMenuItem smoothBtn = new ToolStripMenuItem();
         double offMin = double.NaN, jitHigh, smoothDelay = 150;   // 最快送到的時間差、最近慢了多少、要緩衝多久
         double smoothCur;              // 現在實際緩衝多久：開啟時從 0 慢慢加上去（播慢一點點），不要一下停住
         long firstVideoAt = -1;

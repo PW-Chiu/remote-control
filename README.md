@@ -82,7 +82,7 @@ When the remote PC is in "black-screen standby after disconnect" and someone tou
 **VB-Audio Virtual Cable (remote microphone)**
 1. On the **remote PC**, download the Windows zip from the [VB-Cable website](https://vb-audio.com/Cable/) and extract it.
 2. Right-click `VBCABLE_Setup_x64.exe` → "Run as administrator" → Install Driver → restart.
-3. No need to change the default microphone: it switches automatically when you turn "Mic: ON" in the RCClient toolbar.
+3. No need to change the default microphone: it switches automatically when you turn "Mic: ON" in the "Privacy / Sound" menu of the RCClient toolbar.
 
 ---
 
@@ -192,10 +192,10 @@ powercfg /requests
 ### Windows client
 Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connect. Tip: put `RCClient.exe` in `%LOCALAPPDATA%\RemoteControl` and create a desktop shortcut.
 
-- Toolbar: full screen (or `Ctrl+Alt+F`), copy & paste between PCs (see below), Win key, Task Manager, quality
+- Toolbar: full screen (or `Ctrl+Alt+F`), copy & paste between PCs (see below), "Picture" menu (quality, max fps, high quality, smooth, match resolution, GPU streaming), "Privacy / Sound" menu (privacy mode, microphone, remote sound), "Remote keys" menu (Start menu, Task Manager)
 - **Copy & paste between the two PCs** (text):
-  - "**Send my copied text to remote**": copy text on your PC (Ctrl+C), click this button, then press Ctrl+V on the remote PC to paste it.
-  - "**Get text copied on remote**": copy text on the remote PC (Ctrl+C), click this button, then press Ctrl+V on your PC to paste it.
+  - "**Send text**": copy text on your PC (Ctrl+C), click this button, then press Ctrl+V on the remote PC to paste it.
+  - "**Get text**": copy text on the remote PC (Ctrl+C), click this button, then press Ctrl+V on your PC to paste it.
   - Hover over a button to see this hint. To copy *files*, use "File transfer" instead.
 - While the window is in front, all keys (including Alt+F4 and arrow keys) go to the remote PC
 
@@ -254,17 +254,17 @@ The HTTPS address is still reachable only from your own Tailscale network. To re
 - For setup, see "What you need → Telegram bot (wake alert) tutorial" above.
 
 ## Smooth mode (watching video)
-- While the picture keeps moving and you have not touched the mouse or keyboard for 2 seconds, RCClient buffers about 0.1–0.3 s of picture and plays it at an even pace, so scene changes do not stutter and sound stays in sync. Any mouse or key input goes back to real time at once. Switch it with "Smooth: AUTO/OFF" in the toolbar (on by default).
+- While the picture keeps moving and you have not touched the mouse or keyboard for 2 seconds, RCClient buffers about 0.1–0.3 s of picture and plays it at an even pace, so scene changes do not stutter and sound stays in sync. Any mouse or key input goes back to real time at once. Switch it with "Smooth: AUTO/OFF" in the toolbar's "Picture" menu (on by default).
 
 ## Sound and picture sync test
 - "Network log → Test sound and picture sync" makes the host flash a white square and beep 12 times. RCClient measures when each flash and beep is played on your PC and shows how many milliseconds apart they are. The delay of your own screen and speakers cannot be measured: if the flash and beep still do not match for you, adjust "Network log → Sound correction" in 20 ms steps.
 
 ## Remote sound
-- Whatever the remote PC plays (video, music, system sounds) is played on the client's speakers. It is on by default; use "Remote sound: ON/OFF" in the RCClient toolbar. Uses about 1.5 Mbps while sound is playing, nothing when silent. Nothing to install.
+- Whatever the remote PC plays (video, music, system sounds) is played on the client's speakers. It is on by default; use "Remote sound: ON/OFF" in the "Privacy / Sound" menu of the RCClient toolbar. Uses about 1.5 Mbps while sound is playing, nothing when silent. Nothing to install.
 
 ## Remote microphone (use your PC's mic as the remote PC's mic)
 - Install the free [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) on the remote PC (run `VBCABLE_Setup_x64.exe` as administrator → Install Driver → restart).
-- After connecting, switch the toolbar's "Mic: OFF" to "ON"; the remote PC switches its default microphone to "CABLE Output" automatically and switches back when you turn it off or disconnect.
+- After connecting, switch "Mic: OFF" to "ON" in the toolbar's "Privacy / Sound" menu; the remote PC switches its default microphone to "CABLE Output" automatically and switches back when you turn it off or disconnect.
 
 ## Linux (SSH): file panel + terminal
 Connect to any Linux machine you have an SSH account on — nothing is installed on the Linux side. The window works like MobaXterm: **files on the left, terminal on the right**, one tab per connection.
