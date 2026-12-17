@@ -780,8 +780,17 @@ stage.addEventListener('touchstart', function (e) {
   e.preventDefault();
   if (!W) return;
   var ts = e.touches, now = Date.now();
+  lastTouch = now;
+  press.add(e);
   if (ts.length === 1 && !g) {
     var t = ts[0];
+    // 落點剛好在滑鼠游標上：是觸控板的按壓被當成觸控，照滑鼠處理（按住就是按住左鍵）
+    if (hover && Math.hypot(t.clientX - hover.x, t.clientY - hover.y) < 3) {
+      g = { type: 'mouse' }; mousePos(t); mouseSet(0, true);
+      return;
+    }
+    hover = null;
+    if (anyHeld()) { g = { type: 'ignore' }; mouseRelease(); return; }          // 滑鼠按著時手指碰到螢幕
     g = { type: 'one', x0: t.clientX, y0: t.clientY, lx: t.clientX, ly: t.clientY, t0: now, lt: now, moved: false, dragging: false };
     if (prefs.mode === 'pad') {
       if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; g.tapDrag = true; }   // 點一下後馬上再按住：拖曳
@@ -813,6 +822,8 @@ stage.addEventListener('touchmove', function (e) {
   e.preventDefault();
   if (!g) return;
   var ts = e.touches, now = Date.now();
+  lastTouch = now; press.move();
+  if (g.type === 'mouse') { mousePos(ts[0]); queueMove(); return; }
   if (g.type === 'one' && ts.length === 1) {
     var t = ts[0], dx = t.clientX - g.lx, dy = t.clientY - g.ly, dt = Math.max(1, now - g.lt);
     g.lx = t.clientX; g.ly = t.clientY; g.lt = now;
@@ -852,8 +863,13 @@ stage.addEventListener('touchmove', function (e) {
 
 function touchEnd(e) {
   e.preventDefault();
+  lastTouch = Date.now(); press.add(e);
   if (!g) return;
   var now = Date.now();
+  if (g.type === 'mouse') {
+    if (e.touches.length === 0) { mouseSet(0, false); g = null; }
+    return;
+  }
   if (g.type === 'one' && e.touches.length === 0) {
     if (g.long) clearTimeout(g.long);
     var quick = !g.moved && now - g.t0 < 400;
@@ -883,22 +899,61 @@ document.addEventListener('gesturechange', function (e) { e.preventDefault(); })
 function vibrate() { try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {} }
 
 // ---------- 實體滑鼠 / 觸控板（iPad 接藍芽滑鼠、巧控鍵盤） ----------
+// iPad 的觸控板按壓不一定是 pointerType=mouse：有時回報成手指觸控，切換過 App 後有時只剩 mouse 事件（WebKit 257736、236390）。
+// 所以 pointer 與 mouse 兩種事件都聽，用 mouseHeld 去掉重複；被當成觸控的按壓在 touchstart 用游標位置認出來
 var mouseMap = { 0: 0, 1: 2, 2: 1 };
-function mousePos(e) { var p = toRemote(e.clientX, e.clientY); cur.x = p.x; cur.y = p.y; }
-stage.addEventListener('pointermove', function (e) {
-  if (e.pointerType !== 'mouse' || !W) return;
-  mousePos(e); queueMove();
-});
-stage.addEventListener('pointerdown', function (e) {
-  if (e.pointerType !== 'mouse' || !W) return;
-  e.preventDefault(); mousePos(e);
-  if (mouseMap[e.button] !== undefined) button(mouseMap[e.button], true);
-});
-stage.addEventListener('pointerup', function (e) {
-  if (e.pointerType !== 'mouse' || !W) return;
-  e.preventDefault(); mousePos(e);
-  if (mouseMap[e.button] !== undefined) button(mouseMap[e.button], false);
-});
+var mouseHeld = {}, hover = null, lastTouch = 0;
+function anyHeld() { return mouseHeld[0] || mouseHeld[1] || mouseHeld[2]; }
+function mousePos(e) { var p = toRemote(e.clientX, e.clientY); cur.x = p.x; cur.y = p.y; hover = { x: e.clientX, y: e.clientY }; }
+function mouseSet(b, down) {
+  if (b === undefined || !!mouseHeld[b] === down) return;
+  mouseHeld[b] = down; button(b, down);
+}
+function mouseRelease() { for (var b = 0; b < 3; b++) mouseSet(b, false); }
+// 手指觸控後瀏覽器補送的 mouse 事件不算
+function realMouse(e) {
+  if (!W || stage.style.display !== 'block') return false;
+  if (e.pointerType !== undefined && e.type.indexOf('pointer') === 0) return e.pointerType === 'mouse' && (!g || g.type === 'mouse');
+  return !g && Date.now() - lastTouch > 800;
+}
+function mouseMoveEv(e) {
+  if (!realMouse(e) || (!anyHeld() && !stage.contains(e.target))) return;
+  mousePos(e); queueMove(); press.move(e);
+}
+function mouseDownEv(e) {
+  press.add(e);
+  if (!realMouse(e)) return;
+  e.preventDefault(); mousePos(e); mouseSet(mouseMap[e.button], true);
+}
+function mouseUpEv(e) {
+  press.add(e);
+  if (!realMouse(e) || !anyHeld()) return;
+  e.preventDefault(); mousePos(e); mouseSet(mouseMap[e.button], false);
+}
+// 前幾次按壓收到哪些事件寫進 network.log，拖曳沒反應時才查得到原因
+var press = (function () {
+  var left = 12, seq = [], moves = 0, timer = null;
+  function flushMoves() { if (moves) seq.push('移動x' + moves); moves = 0; }
+  function out() { timer = null; flushMoves(); if (left-- > 0) note('觸控板／觸控按壓 | ' + seq.join(' ')); seq = []; }
+  return {
+    add: function (e) {
+      if (left <= 0) return;
+      flushMoves();
+      if (seq.length < 40) seq.push(e.type + (e.pointerType ? ':' + e.pointerType : '') + (e.button > 0 ? '/' + e.button : '') + (g && g.type === 'mouse' ? '(當滑鼠)' : ''));
+      clearTimeout(timer); timer = setTimeout(out, 1500);
+    },
+    move: function () { if (left > 0 && timer) { moves++; clearTimeout(timer); timer = setTimeout(out, 1500); } }
+  };
+})();
+stage.addEventListener('pointerdown', mouseDownEv);
+stage.addEventListener('mousedown', mouseDownEv);
+// 移動與放開聽整個網頁：拖到按鈕上面才放開也收得到
+['pointermove', 'mousemove'].forEach(function (k) { addEventListener(k, mouseMoveEv); });
+['pointerup', 'mouseup'].forEach(function (k) { addEventListener(k, mouseUpEv); });
+addEventListener('pointercancel', function (e) { press.add(e); if (e.pointerType === 'mouse') mouseRelease(); });
+addEventListener('blur', mouseRelease);
+document.addEventListener('visibilitychange', function () { if (document.hidden) mouseRelease(); });
+['dragstart', 'selectstart'].forEach(function (k) { stage.addEventListener(k, function (e) { e.preventDefault(); }); });
 stage.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 stage.addEventListener('wheel', function (e) {
   e.preventDefault();
