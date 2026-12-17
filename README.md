@@ -192,7 +192,7 @@ powercfg /requests
 ### Windows client
 Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connect. Tip: put `RCClient.exe` in `%LOCALAPPDATA%\RemoteControl` and create a desktop shortcut.
 
-- Toolbar: full screen (or `Ctrl+Alt+F`), copy & paste between PCs (see below), "Picture" menu (quality, max fps, high quality, smooth, match resolution, GPU streaming), "Privacy / Sound" menu (privacy mode, microphone, remote sound), "Remote keys" menu (Start menu, Task Manager)
+- Toolbar: full screen (or `Ctrl+Alt+F`), copy & paste between PCs (see below), "Picture" menu (quality, max fps, high quality, smooth, GPU streaming), "Privacy / Sound" menu (privacy mode, microphone, remote sound), "Match resolution" check box
 - **Copy & paste between the two PCs** (text):
   - "**Send text**": copy text on your PC (Ctrl+C), click this button, then press Ctrl+V on the remote PC to paste it.
   - "**Get text**": copy text on the remote PC (Ctrl+C), click this button, then press Ctrl+V on your PC to paste it.
@@ -314,7 +314,7 @@ On the iPad web client, tap "**Linux (SSH)**" on the sign-in screen or in the �
 
 ## Performance
 - **GPU streaming (Windows client toolbar, on by default)**: the host compresses the screen into H.264 video on the GPU's hardware encoder (NVIDIA NVENC, Intel Quick Sync, AMD), giving sharper text, smoother scrolling and less data; the client decodes it with the decoder built into Windows. Without a hardware encoder, or with an older client, the normal way is used. On laptops whose screen is wired to the integrated GPU, the integrated GPU's encoder is used.
-- **Match resolution (Windows client toolbar, on by default)**: while connected, the host's screen temporarily switches to the resolution that best fits the client window (e.g. 2560×1600 → 1920×1080), so nothing is shrunk and text is sharpest; it switches back when you disconnect. Not used when the host has several monitors.
+- **Match resolution (Windows client toolbar, on by default)**: while connected, if the host has a resolution that exactly fits the client's view (usually in full screen, e.g. 2560×1600 → 1920×1080), its screen temporarily switches to it, so text is sharpest; otherwise it keeps its own resolution. It switches back when you disconnect. Not used when the host has several monitors.
 - **GPU display**: the Windows client scales (high-quality cubic) and shows the picture with Direct2D on the GPU and uploads only the changed areas, so the CPU does no scaling; it falls back to the normal way when unsupported.
 - **Max 30 / 60 fps** (client toolbar): choose 30 on a slower network or PC for steadier playback; GPU streaming uses the same rate.
 - `network.log` records decode and display time and display rate; `host.log` records the encoder used and the fps limit.

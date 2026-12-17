@@ -686,7 +686,7 @@ namespace RemoteControl
         int fpsLimit = ClientSettings.Fps;
         readonly ToolStripMenuItem privacyBtn = new ToolStripMenuItem();
         readonly ToolStripMenuItem hqBtn = new ToolStripMenuItem();
-        readonly ToolStripMenuItem matchBtn = new ToolStripMenuItem();
+        readonly ToolStripButton matchBtn = new ToolStripButton();
         readonly ToolStripMenuItem videoBtn = new ToolStripMenuItem();
         bool videoWanted = ClientSettings.GpuStream, canVideo, videoOn;
         string videoInfo = "";
@@ -769,10 +769,9 @@ namespace RemoteControl
 
         void UpdateMatchButton()
         {
-            matchBtn.Checked = matchRes;
-            matchBtn.Text = L.T("自動配合解析度", "Match resolution");
-            matchBtn.ToolTipText = L.T("勾選後：連線期間把遠端螢幕改成最適合這個視窗的解析度（文字不必縮小、最清楚），斷線後自動改回。",
-                "When on: while connected, the remote screen switches to the resolution that best fits this window (no shrinking, sharpest text) and switches back when you disconnect.");
+            matchBtn.Text = matchRes ? L.T("☑ 自動配合解析度", "☑ Match resolution") : L.T("☐ 自動配合解析度", "☐ Match resolution");
+            matchBtn.ToolTipText = L.T("勾選後：遠端有剛好符合這個畫面大小的解析度時（通常是全螢幕），連線期間暫時換成它，文字最清楚；沒有剛好的就維持原本的。斷線後自動改回。",
+                "When on: if the remote PC has a resolution that exactly fits this view (usually in full screen), it switches to it while connected, for the sharpest text; otherwise it keeps its own resolution. It switches back when you disconnect.");
         }
 
         void SendSettings()
@@ -968,7 +967,6 @@ namespace RemoteControl
                 SendViewSize(true);
                 view.Focus();
             };
-            picMenu.DropDownItems.Add(matchBtn);
             UpdateVideoButton();
             videoBtn.Click += delegate
             {
@@ -1047,19 +1045,7 @@ namespace RemoteControl
                 FileMsg.OpenFolder(LocalInbox);
             });
             bar.Items.Add(fileMenu);
-            ToolStripDropDownButton keyMenu = new ToolStripDropDownButton(L.T("遠端按鍵", "Remote keys"));
-            keyMenu.DropDownItems.Add(L.T("打開遠端的開始功能表（Win 鍵）", "Open the remote Start menu (Win key)"), null, delegate
-            {
-                SendKey(0x5B, true, true); SendKey(0x5B, false, true);
-                view.Focus();
-            });
-            keyMenu.DropDownItems.Add(L.T("打開遠端的工作管理員（Ctrl+Shift+Esc）", "Open the remote Task Manager (Ctrl+Shift+Esc)"), null, delegate
-            {
-                SendKey(0x11, true, false); SendKey(0x10, true, false); SendKey(0x1B, true, false);
-                SendKey(0x1B, false, false); SendKey(0x10, false, false); SendKey(0x11, false, false);
-                view.Focus();
-            });
-            bar.Items.Add(keyMenu);
+            bar.Items.Add(matchBtn);   // 常要切換比較，直接放在工具列上打勾
             ToolStripDropDownButton netMenu = new ToolStripDropDownButton(L.T("網路紀錄", "Network log"));
             netMenu.DropDownItems.Add(L.T("標記：現在很卡", "Mark: it is slow now"), null, MarkSlow);
             netMenu.DropDownItems.Add(L.T("開啟這台電腦的紀錄", "Open the log on this PC"), null, delegate { NetLog.Open(); });

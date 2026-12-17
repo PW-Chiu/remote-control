@@ -1,4 +1,4 @@
-﻿// 自動配合解析度：控制端勾選後，連線期間把被控端螢幕改成最適合控制端畫面的解析度，
+﻿// 自動配合解析度：控制端勾選後，被控端有能在控制端畫面 1:1 顯示的解析度時，連線期間暫時換成它，
 // 讓遠端畫面不必縮小顯示（文字最清楚）；斷線、取消勾選或被控端結束時改回原本的解析度。
 // 只做「暫時」的變更（不寫進 Windows 設定），萬一被控端當掉，重新啟動或重新開機都會恢復。
 using System;
@@ -47,19 +47,20 @@ namespace RemoteControl
         public struct Mode { public int W, H, Hz; public override string ToString() { return W + "x" + H + "@" + Hz; } }
 
         /// <summary>
-        /// 從可用的解析度中挑最適合 target（控制端顯示遠端畫面的區域，實際像素）的一個：
-        /// 先找能 1:1 放進去（不必縮小）的最大解析度；都放不進去就挑縮得最少的。不會比原本的解析度更大。
+        /// 從可用的解析度中挑能在控制端 1:1 顯示的（target = 控制端顯示遠端畫面的區域，實際像素）。
+        /// 要放大或縮小才放得進去的都不選：放大會糊，視窗大小一變又要換一次。沒有剛好的就維持原本的解析度。
         /// </summary>
         public static Mode Pick(List<Mode> modes, Mode native, int tw, int th)
         {
             Mode best = native;
-            double bestScore = double.MinValue;
+            double bestScore = 0;
             foreach (Mode m in modes)
             {
                 if (m.W > native.W || m.H > native.H || m.W < 1024 || m.H < 600) continue;
                 double s = Math.Min((double)tw / m.W, (double)th / m.H);
-                // 能 1:1 顯示的：越大越好（桌面空間多）；要縮小的：縮得越少越好
-                double score = s >= 0.999 ? 10 + (double)m.W * m.H / ((double)native.W * native.H) : s;
+                if (Math.Abs(s - 1) > 0.001) continue;
+                double score = (double)m.W * m.H / ((double)tw * th);   // 填滿多少；黑邊太大的不要
+                if (score < 0.85) continue;
                 if (m.Hz != native.Hz) score -= 0.001;     // 同樣大小時優先保持原本的更新率
                 if (score > bestScore) { bestScore = score; best = m; }
             }
