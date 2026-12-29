@@ -206,6 +206,13 @@
   <div class="row"><span data-en="Microphone">麥克風</span><input type="checkbox" id="mic" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="row"><span data-en="Camera">攝影機</span><input type="checkbox" id="cam" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="btns">
+    <button id="clipUp" data-en="Paste from iPad">貼上 iPad 的內容</button>
+    <button id="clipDown" data-en="Copy to iPad">存到 iPad 剪貼簿</button>
+    <button id="fileUp" data-en="Send files">傳檔案到遠端</button>
+    <button id="fileDown" data-en="Get files">下載遠端檔案</button>
+    <button id="lockPc" data-en="Lock PC">鎖定電腦</button>
+    <button id="sasPc" data-en="Ctrl+Alt+Del">Ctrl+Alt+Del</button>
+    <button id="rebootPc" style="grid-column:span 2" data-en="Restart PC">重新開機</button>
     <button id="fit" data-en="Reset zoom">還原縮放</button>
     <button id="fs" data-en="Full screen">全螢幕</button>
     <button id="swBtn" style="grid-column:span 2" aria-expanded="false" data-en="Switch PC">切換電腦</button>
@@ -217,6 +224,14 @@
   <div id="help"></div>
 </div>
 <div id="toast"></div>
+<input type="file" id="filePick" multiple style="display:none">
+<div id="sheet" style="display:none;position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.5);align-items:center;justify-content:center">
+  <div style="width:min(440px,calc(100vw - 32px));max-height:80vh;overflow:auto;background:#1b1f25;border:1px solid var(--line);border-radius:18px;padding:18px;box-sizing:border-box">
+    <div id="sheetTitle" style="font-weight:600;margin-bottom:10px"></div>
+    <div id="sheetBody"></div>
+    <button id="sheetClose" style="width:100%;margin-top:12px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#232831"></button>
+  </div>
+</div>
 <div id="guide">
   <div class="card">
     <h1 data-en="Real full screen">真正的全螢幕</h1>
@@ -479,9 +494,27 @@ function connect() {
   };
   sock.onclose = function () {
     var was = authed; ws = null; clearTimeout(connTimer);
-    if (was) endSession(wantClose ? '' : T('連線已中斷', 'Connection lost'));
+    if (was) {
+      var again = !wantClose && hostV2 && !hostBye;      // 舊版被控端不會說明斷線原因，就不自動重連
+      endSession(wantClose ? '' : hostBye === 1 ? T('另一台控制端連上了這台電腦', 'Another controller connected to this PC')
+        : hostBye === 2 ? T('有人在電腦上按了斷開', 'Someone chose Disconnect on the PC')
+        : again ? T('連線已中斷，正在重新連線…', 'Connection lost, reconnecting...') : T('連線已中斷', 'Connection lost'));
+      if (again) retry(dev.id, Date.now());
+    }
     else if ($('go').disabled) fail(unreachable());
   };
+}
+
+// 斷線（重新開機、剛登入時換手、網路中斷）：每 3 秒自動重連，最多 5 分鐘；使用者自己按了連線或換電腦就停
+var retryTimer = null;
+function retry(id, t0) {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(function () {
+    if (dev.id !== id || $('login').style.display === 'none') return;
+    if (Date.now() - t0 > 300000 || /密碼|password/i.test($('loginMsg').textContent)) return;
+    if (!document.hidden && !$('go').disabled) { connect(); if ($('go').disabled) $('loginMsg').textContent = T('正在重新連線…', 'Reconnecting...'); }
+    retry(id, t0);
+  }, 3000);
 }
 
 function fail(msg) { $('go').disabled = false; $('loginMsg').textContent = msg; }
@@ -526,10 +559,13 @@ function startSession() {
   $('snd').checked = prefs.sound;
   $('mic').checked = $('cam').checked = false;
   sendSoundWant();
+  hostV2 = false; hostClip = null; hostBye = 0; xferReset();
+  send(51, function (w) { w.bool(true); });        // ClipSyncWant：遠端複製了東西就告訴我
   settle();
 }
 
 function endSession(msg) {
+  xferReset(); closeSheet();
   micStop(false); camStop(false); $('mic').checked = $('cam').checked = false;
   stage.style.display = 'none'; $('fab').style.display = 'none'; $('menu').style.display = 'none'; showSwitch(false);
   $('kbBtn').style.display = 'none'; kb.blur();
@@ -562,6 +598,7 @@ function reader(buf) {
   return {
     i32: function () { var v = dv.getInt32(p, true); p += 4; return v; },
     bool: function () { return dv.getUint8(p++) !== 0; },
+    p: function () { return p; },
     bytes: function (n) { var b = new Uint8Array(buf, p, n); p += n; return b; },
     str: function () {
       var n = 0, s = 0, c;
@@ -653,6 +690,10 @@ function handle(buf) {
     if (msg5) toast(msg5, ok5 ? 7000 : 10000);
     return;
   }
+  if (type === 15) { hostBye = r.bool() ? new Uint8Array(buf)[1] : 0; return; }                   // Bye
+  if (type === 14) { hostV2 = true; r.str(); r.str(); hostFlags = r.p() < buf.byteLength ? (r.bool() ? new Uint8Array(buf)[buf.byteLength - 1] : 0) : 0; return; }                       // HostInfo：被控端是 v2 以後
+  if (type === 50) { clipFromHost(new Uint8Array(buf)); return; }   // ClipSync
+  if (type >= 40 && type <= 49) { return fileMsg(type, r, buf); }   // 檔案傳輸
   if (type === 4) {                     // PrivacyStatus
     var on = r.bool(), msg = r.str();
     prefs.privacy = on; $('privacy2').checked = on;
@@ -1029,6 +1070,183 @@ $('fs').addEventListener('click', function () {
 $('guideOk').addEventListener('click', function () { $('guide').style.display = 'none'; });
 $('guideFs').addEventListener('click', function () { $('guide').style.display = 'none'; toggleFs(); });
 if (!fsReq) $('guideFs').style.display = 'none';
+// ---------- 複製貼上（v2） ----------
+// 瀏覽器只准在「手指按下去」的當下讀寫剪貼簿，而且要 HTTPS：不能的時候改成在小視窗裡手動貼上／複製
+var hostV2 = false, hostClip = null, hostFlags = 0, hostBye = 0;
+function strBytes(t) {
+  var b = new TextEncoder().encode(t), n = b.length, m = [];
+  do { var c = n & 127; n >>>= 7; m.push(n ? c | 128 : c); } while (n);
+  var a = new Uint8Array(m.length + b.length); a.set(m); a.set(b, m.length); return a;
+}
+function openSheet(title, body) {
+  $('menu').style.display = 'none';
+  $('sheetTitle').textContent = title; $('sheetBody').innerHTML = ''; $('sheetBody').appendChild(body);
+  $('sheetClose').textContent = T('關閉', 'Close'); $('sheet').style.display = 'flex';
+}
+function closeSheet() {
+  if ($('sheet').style.display === 'none') return;
+  try { if (document.activeElement) document.activeElement.blur(); } catch (e) {}
+  $('sheet').style.display = 'none'; $('sheetBody').innerHTML = '';
+}
+$('sheetClose').addEventListener('click', closeSheet);
+function sheetButton(text, fn) {
+  var b = document.createElement('button'); b.textContent = text; b.className = 'primary';
+  b.style.cssText = 'width:100%;margin-top:10px'; b.addEventListener('click', fn); return b;
+}
+function pasteRemote(kind, bytes) {
+  if (hostV2) { var a = new Uint8Array(bytes.length + 1); a[0] = kind; a.set(bytes, 1); sendRaw(50, a); }
+  else if (kind === 1) sendRaw(26, strBytes(new TextDecoder().decode(bytes)));
+  else { toast(T('被控端要更新到 v2 才能貼圖片', 'Update the host to v2 to paste pictures'), 5000); return; }
+  // 等遠端放進剪貼簿後，替你按 Ctrl+V
+  setTimeout(function () { if (ws) combo(86, false, { ctrl: true }); }, 350);
+  toast(T('已貼到遠端', 'Pasted on the remote PC'));
+}
+function pasteSheet() {
+  var d = document.createElement('div'), t = document.createElement('textarea');
+  t.style.cssText = 'width:100%;height:130px;box-sizing:border-box;font-size:16px;background:#0f1216;color:inherit;border:1px solid var(--line);border-radius:10px;padding:8px';
+  t.placeholder = T('長按這裡選「貼上」', 'Touch and hold here, then choose Paste');
+  d.appendChild(t);
+  d.appendChild(sheetButton(T('貼到遠端', 'Paste on the remote PC'), function () { var v = t.value; closeSheet(); if (v) pasteRemote(1, new TextEncoder().encode(v)); }));
+  openSheet(T('貼上 iPad 的內容', 'Paste from iPad'), d);
+}
+$('clipUp').addEventListener('click', function () {
+  $('menu').style.display = 'none';
+  var c = navigator.clipboard;
+  if (!c || !c.read) { pasteSheet(); return; }
+  c.read().then(function (items) {
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i], k = it.types.indexOf('text/plain') >= 0 ? 'text/plain' : it.types.indexOf('image/png') >= 0 ? 'image/png' : null;
+      if (k) return it.getType(k).then(function (b) { return new Response(b).arrayBuffer(); }).then(function (ab) {
+        if (ab.byteLength > 12 * 1024 * 1024) { toast(T('內容太大，請用傳檔案', 'Too large; send it as a file')); return; }
+        if (ab.byteLength) pasteRemote(k === 'text/plain' ? 1 : 2, new Uint8Array(ab));
+      });
+    }
+    toast(T('iPad 剪貼簿裡沒有文字或圖片', 'No text or picture on the iPad clipboard'));
+  }).catch(pasteSheet);
+});
+function clipFromHost(u) {
+  hostClip = { kind: u[1], data: u.slice(2) };
+  toast(hostClip.kind === 1 ? T('遠端複製了文字：選單 →「存到 iPad 剪貼簿」', 'Text copied on the remote PC: menu → Copy to iPad')
+    : T('遠端複製了圖片：選單 →「存到 iPad 剪貼簿」', 'Picture copied on the remote PC: menu → Copy to iPad'), 3500);
+}
+$('clipDown').addEventListener('click', function () {
+  $('menu').style.display = 'none';
+  if (!hostClip) { toast(T('連線後遠端還沒有複製東西。先在遠端按 Ctrl+C。', 'Nothing copied on the remote PC since you connected. Press Ctrl+C there first.'), 5000); return; }
+  var type = hostClip.kind === 1 ? 'text/plain' : 'image/png', blob = new Blob([hostClip.data], { type: type });
+  var ok = function () { toast(T('已存到 iPad 剪貼簿', 'Copied to the iPad clipboard')); };
+  var manual = function () {
+    var d = document.createElement('div');
+    if (type === 'text/plain') {
+      var t = document.createElement('textarea'); t.readOnly = true; t.value = new TextDecoder().decode(hostClip.data);
+      t.style.cssText = 'width:100%;height:160px;box-sizing:border-box;font-size:16px;background:#0f1216;color:inherit;border:1px solid var(--line);border-radius:10px;padding:8px';
+      d.appendChild(t);
+      d.appendChild(sheetButton(T('複製', 'Copy'), function () { t.focus(); t.setSelectionRange(0, t.value.length); if (document.execCommand('copy')) { closeSheet(); ok(); } }));
+    } else {
+      var im = document.createElement('img'); im.src = URL.createObjectURL(blob); im.style.cssText = 'max-width:100%;-webkit-touch-callout:default'; d.appendChild(im);
+      var n = document.createElement('div'); n.textContent = T('長按圖片選「拷貝」', 'Touch and hold the picture, then choose Copy'); d.appendChild(n);
+    }
+    openSheet(T('遠端複製的內容', 'Copied on the remote PC'), d);
+  };
+  try { var o = {}; o[type] = blob; navigator.clipboard.write([new ClipboardItem(o)]).then(ok, manual); } catch (e) { manual(); }
+});
+
+// ---------- 鎖定、Ctrl+Alt+Del、重新開機（v2） ----------
+function command(c) {
+  $('menu').style.display = 'none';
+  if (!hostV2) { toast(T('被控端要更新到 v2 才有這個功能', 'Update the host to v2 for this'), 5000); return false; }
+  if (c === 2 && !(hostFlags & 1)) { toast(T('要先在電腦的 Remote Control 圖示選單開啟「還沒登入 Windows 也能連線」', 'First turn on "Allow connecting before Windows sign-in" in the Remote Control icon menu on the PC'), 8000); return false; }
+  sendRaw(53, new Uint8Array([c])); return true;
+}
+$('lockPc').addEventListener('click', function () { command(1); });
+$('sasPc').addEventListener('click', function () { command(2); });
+$('rebootPc').addEventListener('click', function () {
+  if (!hostV2) { command(3); return; }
+  var d = document.createElement('div'), t = document.createElement('div');
+  t.textContent = T('請先存檔。', 'Save your work first. ') + (hostFlags & 1 ? T('開機後會自動連回登入畫面。', 'It reconnects to the sign-in screen afterwards.')
+    : T('⚠ 這台電腦沒有開啟「還沒登入 Windows 也能連線」：重開機後，要有人在電腦前登入才連得回來。', '⚠ "Allow connecting before Windows sign-in" is off: after restarting, someone must sign in at the PC before you can reconnect.'));
+  d.appendChild(t); d.appendChild(sheetButton(T('重新開機', 'Restart'), function () { closeSheet(); command(3); }));
+  openSheet(T('要重新啟動遠端電腦嗎？', 'Restart the remote PC?'), d);
+});
+
+// ---------- 檔案傳輸（v2）：訊息格式跟 RCClient 一樣 ----------
+var CHUNK = 65536, MAX_DOWN = 1024 * 1024 * 1024, up = null, down = null;
+function xferReset() { if (up) { var u = up; up = null; u.stop = true; if (u.wake) u.wake(); } down = null; }
+function idMsg(type, id, extra) {
+  var a = new Uint8Array(4 + (extra ? extra.length : 0)); new DataView(a.buffer).setInt32(0, id, true);
+  if (extra) a.set(extra, 4); sendRaw(type, a);
+}
+function mb(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.ceil(n / 1024) + ' KB'; }
+function upload(files) {
+  if (up) { toast(T('已經有一個上傳正在進行', 'An upload is already in progress')); return; }
+  var u = up = { credits: 8, wake: null, stop: false }, total = 0, sent = 0, shown = 0, i;
+  for (i = 0; i < files.length; i++) total += files[i].size;
+  function credit() {
+    if (u.stop) return Promise.reject(new Error('stop'));
+    if (u.credits > 0) { u.credits--; return Promise.resolve(); }
+    return new Promise(function (res) { u.wake = res; }).then(function () { u.wake = null; return credit(); });
+  }
+  function part(f, id, off) {
+    if (off >= f.size) { idMsg(42, id); return Promise.resolve(); }
+    return credit().then(function () { return new Response(f.slice(off, off + CHUNK)).arrayBuffer(); }).then(function (ab) {
+      if (u.stop) throw new Error('stop');
+      idMsg(41, id, new Uint8Array(ab)); sent += ab.byteLength;
+      if (Date.now() - shown > 400) { shown = Date.now(); toast(T('傳送中 ', 'Sending ') + mb(sent) + ' / ' + mb(total), 4000); }
+      return part(f, id, off + CHUNK);
+    });
+  }
+  function next(id) {
+    if (id >= files.length) { sendRaw(43, new Uint8Array(0)); return; }
+    var f = files[id];
+    return credit().then(function () {
+      var n = strBytes(f.name), x = new Uint8Array(n.length + 8), dv = new DataView(x.buffer);
+      x.set(n); dv.setUint32(n.length, f.size >>> 0, true); dv.setUint32(n.length + 4, Math.floor(f.size / 4294967296), true);
+      idMsg(40, id, x); return part(f, id, 0);
+    }).then(function () { return next(id + 1); });
+  }
+  Promise.resolve(next(0)).catch(function (e) {
+    if (u.stop || up !== u) return;
+    up = null; sendRaw(44, strBytes(String(e.message || e))); toast(T('傳送失敗：', 'Sending failed: ') + (e.message || e), 6000);
+  });
+}
+$('fileUp').addEventListener('click', function () { $('menu').style.display = 'none'; $('filePick').value = ''; $('filePick').click(); });
+$('filePick').addEventListener('change', function () { var f = [].slice.call(this.files); if (f.length) upload(f); });
+$('fileDown').addEventListener('click', function () { $('menu').style.display = 'none'; if (down) { toast(T('下載正在進行', 'A download is in progress')); return; } sendRaw(48, new Uint8Array(0)); });
+var MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', heic: 'image/heic', pdf: 'application/pdf', txt: 'text/plain', mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', zip: 'application/zip' };
+function i64(b, o) { var d = new DataView(b); return d.getUint32(o, true) + d.getUint32(o + 4, true) * 4294967296; }
+function fileMsg(type, r, buf) {
+  if (type === 45) { if (up) { up.credits++; if (up.wake) up.wake(); } return; }
+  if (type === 46) { up = null; toast(T('已傳到遠端：', 'Saved on the remote PC: ') + r.str(), 6000); return; }
+  if (type === 47) { var m = r.str(); if (up) { up.stop = true; if (up.wake) up.wake(); up = null; } toast(T('傳送失敗：', 'Sending failed: ') + m, 6000); return; }
+  if (type === 49) {
+    r.i32(); var total = i64(buf, 5);
+    down = { total: total, got: 0, files: [], cur: null, shown: 0 };
+    if (total > MAX_DOWN) { sendRaw(47, strBytes('too large')); down = null; toast(T('超過 1 GB，iPad 網頁放不下，請分批下載', 'Over 1 GB does not fit in the iPad page; download in parts'), 7000); }
+    return;
+  }
+  if (type === 44) { down = null; toast(r.str(), 7000); return; }
+  if (!down) return;
+  if (type === 40) { var id = r.i32(); down.cur = { id: id, name: r.str().split('\\').pop(), parts: [] }; idMsg(45, id); return; }
+  if (type === 41) {
+    var d = new Uint8Array(buf, 5); if (down.cur) down.cur.parts.push(d); down.got += d.length; idMsg(45, r.i32());
+    if (Date.now() - down.shown > 400) { down.shown = Date.now(); toast(T('下載中 ', 'Downloading ') + mb(down.got) + ' / ' + mb(down.total), 4000); }
+    return;
+  }
+  if (type === 42) {
+    if (down.cur) { var e = down.cur.name.split('.').pop().toLowerCase(); down.files.push(new File(down.cur.parts, down.cur.name, { type: MIME[e] || 'application/octet-stream' })); down.cur = null; }
+    return;
+  }
+  if (type === 43) { var fs = down.files; down = null; sendRaw(46, strBytes('iPad')); downSheet(fs); }
+}
+function downSheet(fs) {
+  var d = document.createElement('div'), all = false;
+  try { all = !!(navigator.canShare && navigator.canShare({ files: fs })); } catch (e) {}
+  if (all) d.appendChild(sheetButton(T('儲存全部（' + fs.length + ' 個）…', 'Save all (' + fs.length + ')...'), function () { navigator.share({ files: fs }).catch(function () {}); }));
+  fs.forEach(function (f) {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.textContent = f.name + '  ' + mb(f.size);
+    a.style.cssText = 'display:block;padding:10px 2px;color:inherit;word-break:break-all;border-bottom:1px solid var(--line)'; d.appendChild(a);
+  });
+  openSheet(T('下載完成，選擇要存到哪裡', 'Downloaded. Choose where to save'), d);
+}
 $('disc').addEventListener('click', function () { wantClose = true; if (ws) ws.close(); });
 
 // ---------- 鍵盤 ----------

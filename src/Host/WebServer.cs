@@ -34,6 +34,7 @@ namespace RemoteControl
 
         public void Run()
         {
+            int tries = 0;
             while (listener == null && !stopping)
             {
                 try
@@ -45,8 +46,8 @@ namespace RemoteControl
                 }
                 catch (Exception ex)
                 {
-                    Log.Write("網頁版無法監聽埠 " + port + ": " + ex.Message + "，30 秒後重試");
-                    Thread.Sleep(30000);
+                    Log.Write("網頁版無法監聽埠 " + port + ": " + ex.Message + "，稍後重試");
+                    Thread.Sleep(tries++ < 60 ? 1000 : 30000);
                 }
             }
             if (stopping) return;
@@ -138,6 +139,7 @@ namespace RemoteControl
                     c.Close(); return;
                 }
 
+                if (HostProgram.Agent && path == "/ssh") { c.Close(); return; }
                 if (wsKey != null && (path.StartsWith("/ws") || path == "/ssh"))
                 {
                     string accept;
@@ -151,6 +153,7 @@ namespace RemoteControl
                     return;
                 }
 
+                if (HostProgram.Agent && path.StartsWith("/ssh/")) { Reply(ns, "403 Forbidden", "text/plain", Encoding.ASCII.GetBytes("sign in to Windows first")); c.Close(); return; }
                 // Linux（SSH）網頁：看檔案、縮圖、上傳（用連線代號授權）
                 if (path.StartsWith("/ssh/"))
                 {

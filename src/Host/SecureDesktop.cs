@@ -150,10 +150,17 @@ namespace RemoteControl
         }
 
         // ---- 轉送輸入到安全桌面 ----
-        public void SendMove(int x, int y) { lock (pipeLock) Try(delegate { pout.Write((byte)'M'); pout.Write(x); pout.Write(y); }); }
-        public void SendButton(byte b, bool down, int x, int y) { lock (pipeLock) Try(delegate { pout.Write((byte)'B'); pout.Write(b); pout.Write((byte)(down ? 1 : 0)); pout.Write(x); pout.Write(y); }); }
-        public void SendWheel(int delta, bool horizontal) { lock (pipeLock) Try(delegate { pout.Write((byte)'W'); pout.Write(delta); pout.Write((byte)(horizontal ? 1 : 0)); }); }
-        public void SendKey(ushort vk, bool down, bool extended) { lock (pipeLock) Try(delegate { pout.Write((byte)'K'); pout.Write(vk); pout.Write((byte)(down ? 1 : 0)); pout.Write((byte)(extended ? 1 : 0)); }); }
+        public void SendMove(int x, int y) { Native.LastRemoteInput = Environment.TickCount; lock (pipeLock) Try(delegate { pout.Write((byte)'M'); pout.Write(x); pout.Write(y); }); }
+        public void SendButton(byte b, bool down, int x, int y) { Native.LastRemoteInput = Environment.TickCount; lock (pipeLock) Try(delegate { pout.Write((byte)'B'); pout.Write(b); pout.Write((byte)(down ? 1 : 0)); pout.Write(x); pout.Write(y); }); }
+        public void SendWheel(int delta, bool horizontal) { Native.LastRemoteInput = Environment.TickCount; lock (pipeLock) Try(delegate { pout.Write((byte)'W'); pout.Write(delta); pout.Write((byte)(horizontal ? 1 : 0)); }); }
+        public void SendKey(ushort vk, bool down, bool extended) { Native.LastRemoteInput = Environment.TickCount; lock (pipeLock) Try(delegate { pout.Write((byte)'K'); pout.Write(vk); pout.Write((byte)(down ? 1 : 0)); pout.Write((byte)(extended ? 1 : 0)); }); }
+
+        public void SendText(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.Length > 4096) return;
+            Native.LastRemoteInput = Environment.TickCount;
+            lock (pipeLock) Try(delegate { pout.Write((byte)'T'); pout.Write(s); });
+        }
 
         void Try(Action a)
         {
@@ -186,6 +193,18 @@ namespace RemoteControl
             try { exe = ExtractHelper(); }
             catch (Exception ex) { return "無法解開小幫手: " + ex.Message; }
 
+            if (HostProgram.Agent)
+            {
+                // 登入前被控端本來就是系統身分、也在對的工作階段：直接啟動
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo(exe, "--pipe " + pipeName);
+                    psi.UseShellExecute = false; psi.CreateNoWindow = true;
+                    helper = Process.Start(psi);
+                    return null;
+                }
+                catch (Exception ex) { return "啟動小幫手失敗: " + ex.Message; }
+            }
             IntPtr sysToken = IntPtr.Zero, dup = IntPtr.Zero;
             try
             {

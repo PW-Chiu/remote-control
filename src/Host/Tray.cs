@@ -12,6 +12,7 @@ namespace RemoteControl
     class TrayContext : ApplicationContext
     {
         readonly HostServer server;
+        readonly HostConfig cfg;
         readonly int port, webPort;
         readonly NotifyIcon icon = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
@@ -21,7 +22,7 @@ namespace RemoteControl
 
         public TrayContext(HostServer server, HostConfig cfg)
         {
-            this.server = server;
+            this.server = server; this.cfg = cfg;
             this.port = cfg.Port;
             this.webPort = cfg.WebPort >= 0 ? cfg.WebPort : cfg.Port + 1;
             idleIcon = MakeIcon(Color.FromArgb(96, 106, 122));
@@ -69,6 +70,10 @@ namespace RemoteControl
             menu.Items.Add(L.T("修改密碼 / 連接埠…", "Change password / port..."), null, delegate { ChangeSettings(); });
             menu.Items.Add(L.T("喚醒通知（Telegram）…", "Wake notification (Telegram)..."), null, delegate { using (TelegramForm f = new TelegramForm()) f.ShowDialog(); });
             if (webPort > 0) menu.Items.Add(L.T("iPad 麥克風／攝影機（啟用 HTTPS 網址）…", "iPad microphone / camera (enable HTTPS address)..."), null, delegate { HttpsSetup.Run(webPort); });
+            ToolStripMenuItem svc = new ToolStripMenuItem(L.T("還沒登入 Windows 也能連線", "Allow connecting before Windows sign-in"));
+            svc.Checked = LogonService.Installed;
+            svc.Click += delegate { ToggleService(); };
+            menu.Items.Add(svc);
             menu.Items.Add(L.T("查看連線紀錄", "View connection log"), null, delegate { OpenLog(); });
             menu.Items.Add(L.T("查看網路紀錄", "View network log"), null, delegate { NetLog.Open(); });
             ToolStripMenuItem lang = new ToolStripMenuItem("語言 / Language");
@@ -93,6 +98,24 @@ namespace RemoteControl
             menu.Items.Add(L.T("重新啟動", "Restart"), null, delegate { HostProgram.Restart(server); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(L.T("結束 Remote Control", "Exit Remote Control"), null, delegate { ExitApp(); });
+        }
+
+        void ToggleService()
+        {
+            bool on = LogonService.Installed;
+            string q = on
+                ? L.T("要移除這個功能嗎？之後要先有人登入 Windows 才能連線。", "Remove this feature? Someone must then sign in to Windows before you can connect.")
+                : L.T("會安裝一個 Windows 服務。重新開機後，還沒有人登入時，也能從遠端看到登入畫面並輸入密碼，也可以送出 Ctrl+Alt+Del。\r\n\r\n" +
+                      "知道 Remote Control 連線密碼的人就能連到登入畫面，請使用夠強的連線密碼；登入仍需要 Windows 的密碼。\r\n\r\n" +
+                      "另外要讓 Tailscale 在登入前就連線：在 Tailscale 圖示的選單 → Preferences 勾選「Run unattended」。\r\n\r\n要安裝嗎？",
+                      "This installs a Windows service. After a restart you can reach the sign-in screen from remote before anyone signs in, and send Ctrl+Alt+Del.\r\n\r\n" +
+                      "Anyone with the Remote Control password can reach the sign-in screen, so use a strong one. Signing in still needs the Windows password.\r\n\r\n" +
+                      "Tailscale must also connect before sign-in: in the Tailscale icon's menu, under Preferences, turn on \"Run unattended\".\r\n\r\nInstall it?");
+            if (MessageBox.Show(q, "Remote Control", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            string err = on ? LogonService.Uninstall() : LogonService.Install(cfg);
+            MessageBox.Show(err == null ? (on ? L.T("已移除。", "Removed.") : L.T("已安裝，下次重新開機就會生效。", "Installed. It takes effect from the next restart.")) : L.T("沒有成功：", "Did not succeed: ") + err,
+                "Remote Control", MessageBoxButtons.OK, err == null ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            menu.BeginInvoke((MethodInvoker)delegate { BuildMenu(); SetStatus(lastIp); });
         }
 
         void SwitchLanguage(bool en)

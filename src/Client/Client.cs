@@ -73,21 +73,107 @@ namespace RemoteControl
                 if (e.Exception is ObjectDisposedException) return;
                 MessageBox.Show(e.Exception.Message, "Remote Control", MessageBoxButtons.OK, MessageBoxIcon.Error);
             };
+            bool startFull = false;
             while (true)
             {
-                SecureChannel ch; string addr; int quality; bool privacy, offOnExit;
+                SecureChannel ch; string addr, password; int quality; bool privacy, offOnExit;
                 using (ConnectForm cf = new ConnectForm())
                 {
                     DialogResult r = cf.ShowDialog();
                     if (r == DialogResult.Retry) continue;     // 切換語言：重新開啟連線視窗
                     if (r == DialogResult.Yes) { SshForm.Run(); continue; }   // 連 Linux（SSH）
                     if (r != DialogResult.OK) return;
-                    ch = cf.Channel; addr = cf.Address; quality = cf.Quality;
+                    ch = cf.Channel; password = cf.Password; addr = cf.Address; quality = cf.Quality;
                     privacy = cf.Privacy; offOnExit = cf.OffOnExit;
                 }
-                using (ViewerForm vf = new ViewerForm(ch, addr, quality, privacy, offOnExit))
-                    vf.ShowDialog();
+                while (ch != null)
+                {
+                    bool lost, full;
+                    using (ViewerForm vf = new ViewerForm(ch, addr, quality, privacy, offOnExit))
+                    {
+                        if (startFull) vf.StartFullscreen = true;
+                        vf.ShowDialog();
+                        lost = vf.Lost; full = vf.WasFullscreen; quality = vf.CurrentQuality; privacy = vf.CurrentPrivacy;
+                    }
+                    ch = null;
+                    if (!lost) break;
+                    // 斷線（重新開機、剛登入時換手、網路中斷）：自動重連，最多 5 分鐘
+                    startFull = full;
+                    using (ReconnectForm rf = new ReconnectForm(addr, password))
+                        if (rf.ShowDialog() == DialogResult.OK) ch = rf.Channel;
+                }
+                startFull = false;
             }
+        }
+    }
+
+    /// <summary>連線中斷後自動重連。密碼只留在記憶體裡，不存檔。</summary>
+    class ReconnectForm : Form
+    {
+        public SecureChannel Channel;
+        volatile bool done;
+        readonly Label text = new Label();
+
+        protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); base.OnLoad(e); }
+
+        public ReconnectForm(string addr, string password)
+        {
+            Text = "Remote Control - " + addr;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.None;
+            Font = new Font("Microsoft YaHei UI", 9f);
+            ClientSize = new Size(380, 130);
+            text.SetBounds(24, 24, 332, 44);
+            text.Text = L.T("連線中斷，正在自動重新連線…", "Connection lost, reconnecting...");
+            Button cancel = Theme.MakeButton(L.T("取消", "Cancel"), false);
+            cancel.SetBounds(262, 80, 94, 34);
+            cancel.Click += delegate { Close(); };
+            Controls.Add(text); Controls.Add(cancel);
+            FormClosed += delegate { done = true; };
+            Shown += delegate
+            {
+                Thread t = new Thread(delegate () { Try(addr, password); });
+                t.IsBackground = true;
+                t.Start();
+            };
+        }
+
+        void Try(string addr, string password)
+        {
+            DateTime start = DateTime.UtcNow;
+            int refused = 0;
+            string err = L.T("5 分鐘內都連不上。", "Could not reconnect within 5 minutes.");
+            while (!done && (DateTime.UtcNow - start).TotalMinutes < 5)
+            {
+                TcpClient tcp = new TcpClient();
+                bool reached = false;
+                try
+                {
+                    string host; int port;
+                    ConnectForm.SplitAddress(addr, out host, out port);
+                    IAsyncResult ar = tcp.BeginConnect(host, port, null, null);
+                    if (!ar.AsyncWaitHandle.WaitOne(5000)) throw new IOException("timeout");
+                    tcp.EndConnect(ar);
+                    reached = true;
+                    tcp.NoDelay = true; tcp.ReceiveTimeout = 20000; tcp.SendTimeout = 20000;
+                    SecureChannel c = SecureChannel.ClientHandshake(tcp, password);
+                    if (done) { c.Dispose(); return; }
+                    BeginInvoke((MethodInvoker)delegate { Channel = c; DialogResult = DialogResult.OK; });
+                    return;
+                }
+                catch (AuthException ex)
+                {
+                    // 剛才還連得上，多半是對方正在交接；真的密碼不對時也只試 3 次，不會被封鎖
+                    tcp.Close(); err = ex.Message;
+                    if (++refused >= 3) break;
+                    Thread.Sleep(3000);
+                }
+                catch (Exception) { tcp.Close(); if (reached) Thread.Sleep(1000); }
+                Thread.Sleep(2000);
+            }
+            if (!done) try { BeginInvoke((MethodInvoker)delegate { text.ForeColor = Color.Firebrick; text.Text = err; }); } catch { }
         }
     }
 
@@ -185,6 +271,15 @@ namespace RemoteControl
             set { try { File.WriteAllText(MatchPath, value ? "1" : "0"); } catch { } }
         }
 
+        static string ClipPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "clip-sync.txt"); } }
+
+        /// <summary>複製貼上自動同步（記住上次的選擇；預設開）</summary>
+        public static bool ClipSync
+        {
+            get { try { return !File.Exists(ClipPath) || File.ReadAllText(ClipPath).Trim() != "0"; } catch { return true; } }
+            set { try { File.WriteAllText(ClipPath, value ? "1" : "0"); } catch { } }
+        }
+
         static string HostsPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PathName), "hosts.txt"); } }
 
         /// <summary>常用電腦清單（名稱 + IP[:埠]），一行一台：名稱&lt;Tab&gt;地址</summary>
@@ -270,7 +365,17 @@ namespace RemoteControl
         readonly Button go;
         readonly Label status = new Label();
         public SecureChannel Channel;
-        public string Address;
+        public string Address, Password;
+
+        public static bool SplitAddress(string a, out string host, out int port)
+        {
+            host = a; port = Proto.DefaultPort;
+            int colon = a.LastIndexOf(':');
+            if (colon <= 0 || a.IndexOf(':') != colon) return true;
+            host = a.Substring(0, colon);
+            return int.TryParse(a.Substring(colon + 1), out port);
+        }
+
         public int Quality;
         public bool Privacy, OffOnExit;
         static readonly int[] Qualities = { 80, 60, 40 };
@@ -347,6 +452,16 @@ namespace RemoteControl
             langBtn.Click += delegate { L.Set(!L.En); DialogResult = DialogResult.Retry; };
             Controls.Add(langBtn);
 
+            RoundButton wakeBtn = Theme.MakeButton(L.T("喚醒…", "Wake..."), false);
+            wakeBtn.SetBounds(116, 442, 86, 34);
+            wakeBtn.Click += delegate
+            {
+                string a = addr.Text.Trim();
+                if (a.Length == 0) { status.Text = L.T("請輸入主機 IP", "Please enter the host IP"); return; }
+                using (WakeForm wf = new WakeForm(a, nameBox.Text.Trim())) wf.ShowDialog(this);
+            };
+            Controls.Add(wakeBtn);
+
             hosts = ClientSettings.LoadHosts(lastAddr);
             if (hosts.Count == 0) { HostEntry e = new HostEntry(); e.Name = L.T("新電腦", "New PC"); hosts.Add(e); }
             foreach (HostEntry e in hosts) hostList.Items.Add(e);
@@ -416,13 +531,8 @@ namespace RemoteControl
             string a = addr.Text.Trim();
             string password = pw.Text;
             if (a.Length == 0) { status.Text = L.T("請輸入主機 IP", "Please enter the host IP"); return; }
-            string host = a; int port = Proto.DefaultPort;
-            int colon = a.LastIndexOf(':');
-            if (colon > 0 && a.IndexOf(':') == colon)
-            {
-                host = a.Substring(0, colon);
-                if (!int.TryParse(a.Substring(colon + 1), out port)) { status.Text = L.T("埠號格式錯誤", "Invalid port number"); return; }
-            }
+            string host; int port;
+            if (!SplitAddress(a, out host, out port)) { status.Text = L.T("埠號格式錯誤", "Invalid port number"); return; }
             int qi = qual.SelectedIndex;
             bool priv = privacyBox.Checked, off = offBox.Checked;
             go.Enabled = false; status.ForeColor = Color.DimGray; status.Text = L.T("連線中…", "Connecting...");
@@ -440,7 +550,7 @@ namespace RemoteControl
                     SecureChannel ch = SecureChannel.ClientHandshake(tcp, password);
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        Channel = ch; Address = a; Quality = Qualities[qi];
+                        Channel = ch; Address = a; Password = password; Quality = Qualities[qi];
                         Privacy = priv; OffOnExit = off;
                         ClientSettings.Save(a, qi, priv, off);
                         ClientSettings.SaveHosts(hosts);   // 連線成功才記住新的電腦/名稱
@@ -880,6 +990,76 @@ namespace RemoteControl
             }
         }
 
+        /// <summary>不是使用者自己關掉的：外面會自動重連。</summary>
+        public bool Lost, WasFullscreen, StartFullscreen;
+        volatile bool hostV2;
+        volatile byte bye;
+        public int CurrentQuality { get { return quality; } }
+        public bool CurrentPrivacy { get { return privacy; } }
+
+        // ---- 鎖定、Ctrl+Alt+Del、重新開機 ----
+        readonly ToolStripMenuItem sasBtn = new ToolStripMenuItem();
+
+        void SendCommand(byte c)
+        {
+            Send(new byte[] { Proto.Command, c });
+            view.Focus();
+        }
+
+        ToolStripDropDownButton PowerMenu()
+        {
+            ToolStripDropDownButton m = new ToolStripDropDownButton(L.T("鎖定／重開機", "Lock / Restart"));
+            m.Enabled = false;      // 收到 HostInfo（v2 的被控端）才開放
+            m.DropDownItems.Add(L.T("鎖定遠端電腦", "Lock the remote PC"), null, delegate { SendCommand(1); });
+            sasBtn.Text = L.T("送出 Ctrl+Alt+Del", "Send Ctrl+Alt+Del");
+            sasBtn.Enabled = false;
+            sasBtn.ToolTipText = L.T("要先在遠端電腦的 Remote Control 圖示選單開啟「還沒登入 Windows 也能連線」。", "First turn on \"Allow connecting before Windows sign-in\" in the Remote Control icon's menu on the remote PC.");
+            sasBtn.Click += delegate { SendCommand(2); };
+            m.DropDownItems.Add(sasBtn);
+            m.DropDownItems.Add(new ToolStripSeparator());
+            m.DropDownItems.Add(L.T("重新開機…", "Restart..."), null, delegate
+            {
+                string q = L.T("要重新啟動遠端電腦嗎？請先存檔。", "Restart the remote PC? Save your work first.") + "\r\n\r\n" + (sasBtn.Enabled
+                    ? L.T("開機後會自動連回登入畫面。", "It reconnects to the sign-in screen afterwards.")
+                    : L.T("⚠ 遠端沒有開啟「還沒登入 Windows 也能連線」：重開機後，要有人在電腦前登入才連得回來。", "⚠ \"Allow connecting before Windows sign-in\" is off on the remote PC: after restarting, someone must sign in there before you can reconnect."));
+                if (MessageBox.Show(this, q, L.T("重新開機", "Restart"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes) SendCommand(3);
+                view.Focus();
+            });
+            return m;
+        }
+        ToolStripDropDownButton powerMenu;
+
+        // ---- 複製貼上自動同步 ----
+        readonly ToolStripMenuItem clipSyncBtn = new ToolStripMenuItem();
+        ClipSync clipSync;
+
+        void SetClipSync(bool on)
+        {
+            ClipSync old = clipSync;
+            clipSync = null;
+            if (old != null) old.Stop();
+            Send(Msg.Build(Proto.ClipSyncWant, delegate (BinaryWriter w) { w.Write(on); }));
+            if (!on) return;
+            // 連線前就複製好的東西也先送過去，連上就能直接貼
+            ClipSync c = new ClipSync(delegate (byte kind, byte[] data) { if (!closing) Send(RemoteControl.ClipSync.Message(kind, data)); }, true);
+            clipSync = c;
+            c.Start();
+        }
+
+        // ---- 連線品質：哪一段網路慢，直接寫在工具列上 ----
+        ToolStripDropDownButton netMenu;
+
+        void ShowVerdict(int where, long ms)
+        {
+            if (closing || netMenu == null) return;
+            string delay = ms >= 0 ? " " + ms + " ms" : "";
+            netMenu.Text = where == 1 ? L.T("⚠ 你這邊的 Wi-Fi／網路慢", "⚠ Your Wi-Fi / network is slow")
+                : where == 2 ? L.T("⚠ 你這邊的對外網路慢", "⚠ Your internet is slow")
+                : where == 3 ? L.T("⚠ 遠端那邊慢", "⚠ Remote side is slow") + delay
+                : L.T("網路良好", "Network OK") + delay;
+            netMenu.ForeColor = where == 0 ? SystemColors.ControlText : Color.Firebrick;
+        }
+
         public ViewerForm(SecureChannel ch, string addr, int quality, bool privacy, bool offOnExit)
         {
             this.ch = ch; this.addr = addr;
@@ -913,15 +1093,28 @@ namespace RemoteControl
             bar.GripStyle = ToolStripGripStyle.Hidden;
             AddButton(L.T("全螢幕", "Full screen"), ToggleFullscreen).ToolTipText = "Ctrl+Alt+F";
             bar.Items.Add(new ToolStripSeparator());
-            ToolStripButton clipUp = AddButton(L.T("送出文字", "Send text"), delegate
+            ToolStripDropDownButton clipMenu = new ToolStripDropDownButton(L.T("複製貼上", "Copy & paste"));
+            clipSyncBtn.Text = L.T("自動同步（一邊複製，另一邊直接貼上）", "Sync automatically (copy on one side, paste on the other)");
+            clipSyncBtn.ToolTipText = L.T("文字和圖片都可以。只在連線中同步；密碼管理程式標記為不要記錄的內容不會送出。檔案請用「檔案傳輸」。", "Text and pictures. Only while connected; content that password managers mark as private is not sent. Use File transfer for files.");
+            clipSyncBtn.Checked = ClientSettings.ClipSync;
+            clipSyncBtn.Click += delegate
+            {
+                bool on = !ClientSettings.ClipSync;
+                ClientSettings.ClipSync = on;
+                clipSyncBtn.Checked = on;
+                SetClipSync(on);
+                view.Focus();
+            };
+            clipMenu.DropDownItems.Add(clipSyncBtn);
+            clipMenu.DropDownItems.Add(new ToolStripSeparator());
+            clipMenu.DropDownItems.Add(L.T("把我複製的文字送到遠端", "Send my copied text to remote"), null, delegate
             {
                 string t = Clipboard.ContainsText() ? Clipboard.GetText() : "";
                 Send(Msg.Build(Proto.ClipSet, delegate (BinaryWriter w) { w.Write(t); }));
+                view.Focus();
             });
-            ToolStripButton clipDown = AddButton(L.T("拿回文字", "Get text"), delegate { Send(new byte[] { Proto.ClipGet }); });
-            clipUp.ToolTipText = L.T("先在這台電腦複製（Ctrl+C）一段文字，按這裡送過去，再到遠端按 Ctrl+V 貼上", "Copy text on this PC (Ctrl+C), click here, then press Ctrl+V on the remote PC to paste it");
-            clipDown.ToolTipText = L.T("先在遠端複製（Ctrl+C）一段文字，按這裡拿回來，再到這台電腦按 Ctrl+V 貼上", "Copy text on the remote PC (Ctrl+C), click here, then press Ctrl+V on this PC to paste it");
-            bar.Items.Add(new ToolStripSeparator());
+            clipMenu.DropDownItems.Add(L.T("拿回遠端複製的文字", "Get text copied on remote"), null, delegate { Send(new byte[] { Proto.ClipGet }); view.Focus(); });
+            bar.Items.Add(clipMenu);
             ToolStripDropDownButton picMenu = new ToolStripDropDownButton(L.T("畫質", "Picture"));
             AddChoices(picMenu, new string[] { L.T("畫質：高", "Quality: High"), L.T("畫質：中", "Quality: Medium"), L.T("畫質：低", "Quality: Low") },
                 quality >= 80 ? 0 : quality >= 60 ? 1 : 2, "", delegate (int n)
@@ -1045,8 +1238,10 @@ namespace RemoteControl
                 FileMsg.OpenFolder(LocalInbox);
             });
             bar.Items.Add(fileMenu);
+            powerMenu = PowerMenu();
+            bar.Items.Add(powerMenu);
             bar.Items.Add(matchBtn);   // 常要切換比較，直接放在工具列上打勾
-            ToolStripDropDownButton netMenu = new ToolStripDropDownButton(L.T("網路紀錄", "Network log"));
+            netMenu = new ToolStripDropDownButton(L.T("網路", "Network"));
             netMenu.DropDownItems.Add(L.T("標記：現在很卡", "Mark: it is slow now"), null, MarkSlow);
             netMenu.DropDownItems.Add(L.T("開啟這台電腦的紀錄", "Open the log on this PC"), null, delegate { NetLog.Open(); });
             netMenu.DropDownItems.Add(new ToolStripSeparator());
@@ -1110,6 +1305,7 @@ namespace RemoteControl
                 SendSettings();
                 SendViewSize(true);
                 SendSoundWant();
+                if (ClientSettings.ClipSync) SetClipSync(true);
                 Thread rx = new Thread(ReceiveLoop);
                 rx.IsBackground = true;
                 rx.Start();
@@ -1118,7 +1314,9 @@ namespace RemoteControl
                 wd.Start();
                 statTimer.Start();
                 netMon = new ClientNetMonitor(addr, NetStats, delegate (string s) { Send(Msg.Build(Proto.NetNote, delegate (BinaryWriter w) { w.Write(s); })); });
+                netMon.Verdict = delegate (int where, long ms) { BeginInvoke((MethodInvoker)delegate { ShowVerdict(where, ms); }); };
                 netMon.Start();
+                if (StartFullscreen) ToggleFullscreen(null, EventArgs.Empty);
                 view.Focus();
             };
             Deactivate += delegate { ReleaseKeys(); ReleaseButtons(); };
@@ -1126,6 +1324,7 @@ namespace RemoteControl
             FormClosed += delegate
             {
                 closing = true;
+                if (clipSync != null) clipSync.Stop();
                 miniTimer.Stop();
                 soundPlayer.Close();
                 if (d2d != null) { try { d2d.Dispose(); } catch { } d2d = null; }
@@ -2032,6 +2231,21 @@ namespace RemoteControl
                     BinaryReader r = Msg.Reader(m);
                     switch (m[0])
                     {
+                        case Proto.Bye:
+                            bye = r.ReadByte();
+                            break;
+                        case Proto.HostInfo:
+                            hostV2 = true;
+                            r.ReadString();
+                            {
+                                string macs = r.ReadString();       // 記住網卡位址，之後可以遠端喚醒
+                                if (macs.Length > 0) WakeStore.Save(addr, macs, null);
+                                byte flags = r.BaseStream.Position < r.BaseStream.Length ? r.ReadByte() : (byte)0;
+                                BeginInvoke((MethodInvoker)delegate { powerMenu.Enabled = true; sasBtn.Enabled = (flags & 1) != 0; });
+                            }
+                            break;
+                        case Proto.ClipSync:
+                            { ClipSync cs = clipSync; if (cs != null) cs.ApplyMessage(m); break; }
                         case Proto.ScreenInfo:
                             {
                                 int w = r.ReadInt32(), h = r.ReadInt32();
@@ -2300,7 +2514,13 @@ namespace RemoteControl
                     BeginInvoke((MethodInvoker)delegate
                     {
                         if (closing) return;
-                        MessageBox.Show(this, L.T("連線中斷: ", "Connection lost: ") + ex.Message, "Remote Control");
+                        NetLog.Write("控制端：連線中斷 " + ex.Message);
+                        WasFullscreen = fullscreen;
+                        // 舊版被控端不會說明斷線原因，就不自動重連
+                        Lost = hostV2 && bye == 0;
+                        if (!Lost) MessageBox.Show(this, bye == 1 ? L.T("另一台控制端連上了這台電腦，這裡的連線已結束。", "Another controller connected to this PC, so this session ended.")
+                            : bye == 2 ? L.T("有人在遠端電腦按了「斷開目前連線」。", "Someone chose Disconnect on the remote PC.")
+                            : L.T("連線中斷: ", "Connection lost: ") + ex.Message, "Remote Control");
                         Close();
                     });
                 }

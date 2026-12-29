@@ -21,6 +21,8 @@ namespace RemoteControl
     static class HostProgram
     {
         public static string Dir = AppDomain.CurrentDomain.BaseDirectory;
+        /// <summary>這是登入前被控端（由服務以系統身分啟動，見 LogonService.cs）：只提供畫面和輸入。</summary>
+        public static bool Agent;
         static System.Threading.Timer logTimer;   // 定期清理連線紀錄（保留參考，避免被回收）
         public static string ConfigPath { get { return Path.Combine(Dir, "host.ini"); } }
 
@@ -28,6 +30,9 @@ namespace RemoteControl
         static void Main(string[] args)
         {
             Dpi.Enable();
+            if (args.Length > 0 && args[0] == "--service") { LogonService.RunService(); return; }
+            if (args.Length > 0 && args[0] == "--agent") { LogonService.RunAgent(); return; }
+            if (args.Length > 0 && args[0] == "--remove-service") { if (LogonService.Installed) LogonService.Uninstall(); return; }   // 解除安裝用
             if (args.Length > 0 && args[0].Equals("--autostart", StringComparison.OrdinalIgnoreCase))
             {
                 // 安裝程式用：RCHost.exe --autostart on|off
@@ -80,6 +85,9 @@ namespace RemoteControl
             Thread t = new Thread(server.Run);
             t.IsBackground = true;
             t.Start();
+            Thread sync = new Thread(delegate () { LogonService.SyncIfNeeded(cfg); });
+            sync.IsBackground = true;
+            sync.Start();
 
             // 自動更新：剛才在黑屏待命時被更新，就回到黑屏
             try
@@ -99,6 +107,7 @@ namespace RemoteControl
 
             // 新式待機的電腦螢幕一關就會待機斷線：請 Windows 不要因閒置關螢幕/睡眠（改用黑屏待命）
             Native.KeepAwake();
+            LockBlack.Init();
             Application.EnableVisualStyles();
             Application.Run(new TrayContext(server, cfg));
         }
@@ -195,7 +204,9 @@ namespace RemoteControl
         // 收到的檔案存放位置（可在 host.ini 加 Inbox=路徑 自訂）
         public string Inbox = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), L.T("遠端傳來的檔案", "Files from remote"));
 
-        public static HostConfig Load(string path)
+        public static HostConfig Load(string path) { return Load(path, DataProtectionScope.CurrentUser); }
+
+        public static HostConfig Load(string path, DataProtectionScope scope)
         {
             HostConfig c = new HostConfig();
             byte[] prot = null;
@@ -219,7 +230,7 @@ namespace RemoteControl
             }
             if (c.Salt == null || c.Salt.Length != 16 || prot == null) throw new InvalidDataException(L.T("host.ini 不完整，請執行 RCHost.exe --setup", "host.ini is incomplete, please run RCHost.exe --setup"));
             // 金鑰用 Windows DPAPI 加密儲存，只有同一個 Windows 帳號能解開
-            c.Key = ProtectedData.Unprotect(prot, c.Salt, DataProtectionScope.CurrentUser);
+            c.Key = ProtectedData.Unprotect(prot, c.Salt, scope);
             return c;
         }
 
@@ -276,11 +287,12 @@ namespace RemoteControl
         {
             HostSession s;
             lock (sessLock) s = current;
-            if (s != null) { s.StoppedLocally = true; s.Stop(); }
+            if (s != null) { s.StoppedLocally = true; if (!stopping) s.SayBye(2); s.Stop(); }
         }
 
         public void Run()
         {
+            int bindTries = 0;
             while (listener == null && !stopping)
             {
                 try
@@ -290,9 +302,10 @@ namespace RemoteControl
                 }
                 catch (Exception ex)
                 {
-                    Log.Write("無法監聽埠 " + cfg.Port + ": " + ex.Message + "，30 秒後重試");
+                    // 登入前被控端正要交接時，埠會被佔用一下子：很快再試，久了才放慢
+                    if (bindTries == 0) Log.Write("無法監聽埠 " + cfg.Port + ": " + ex.Message + "，稍後重試");
                     listener = null;
-                    Thread.Sleep(30000);
+                    Thread.Sleep(bindTries++ < 60 ? 1000 : 30000);
                 }
             }
             Log.Write("主機啟動，監聽埠 " + cfg.Port);
@@ -398,9 +411,9 @@ namespace RemoteControl
             NetLog.Write("===== 連線開始: " + ip + " =====");
             HostSession old;
             lock (sessLock) { old = current; current = s; }
-            if (old != null) { old.Stop(); old.Finished.WaitOne(5000); }
+            if (old != null) { old.SayBye(1); old.Stop(); old.Finished.WaitOne(5000); }
 
-            PrivacyOverlay.ExitOnLocalInput = false;   // 連線中：遮罩由隱私模式設定決定
+            if (!HostProgram.Agent) PrivacyOverlay.ExitOnLocalInput = false;   // 連線中：遮罩由隱私模式設定決定
             WakeNotifier.Disarm();                     // 是你自己連回來了，不用通知
             Notify(ip);
             try { s.Run(); }
@@ -411,13 +424,14 @@ namespace RemoteControl
                 lock (sessLock) { if (current == s) current = null; idle = current == null; }
                 Log.Write("連線結束: " + ip);
                 NetLog.Write("===== 連線結束: " + ip + " =====");
-                if (idle)
+                if (idle && HostProgram.Agent) { Notify(null); Native.TrimMemory(); }
+                else if (idle)
                 {
                     DisplayMode.Restore("連線結束");
                     // 沒有其他連線了：進入黑屏待命（看起來像關螢幕，但不會觸發待機斷線），
                     // 或拿掉遮罩恢復正常畫面
-                    if (s.OffOnExit && !s.StoppedLocally && !stopping) PrivacyOverlay.EnterStandbyBlack();
-                    else PrivacyOverlay.Hide();
+                    if ((s.OffOnExit || LockBlack.On) && !s.StoppedLocally && !stopping) { PrivacyOverlay.EnterStandbyBlack(s.OffOnExit); LockBlack.Settle(); }
+                    else { LockBlack.Cancel(); PrivacyOverlay.Hide(); }
                     Notify(null);
                     Native.TrimMemory();
                 }
@@ -445,6 +459,7 @@ namespace RemoteControl
         bool wasSecure;
         public volatile bool OffOnExit = true;
         public volatile bool StoppedLocally;
+        bool? lastPrivacy;
 
         Rectangle screen;
         Bitmap bmp;                 // GDI 擷取用（DXGI 不能用時）
@@ -534,6 +549,15 @@ namespace RemoteControl
 
         public void Stop() { running = false; }
 
+        /// <summary>告訴控制端這次斷線是刻意的，不要自動重連（不然兩台控制端會一直互相踢掉）。最多等半秒。</summary>
+        public void SayBye(byte why)
+        {
+            Thread t = new Thread(delegate () { try { ch.Send(new byte[] { Proto.Bye, why }); } catch { } });
+            t.IsBackground = true;
+            t.Start();
+            t.Join(500);
+        }
+
         public void Run()
         {
             Thread rx = new Thread(ReceiveLoop, 256 * 1024);
@@ -551,6 +575,7 @@ namespace RemoteControl
                 string se = secureDesk.Start();
                 if (se != null) { Log.Write("安全桌面功能無法啟用（不影響其他）: " + se); secureDesk = null; }
             }
+            try { ch.Send(Msg.Build(Proto.HostInfo, delegate (BinaryWriter w) { w.Write(Environment.MachineName); w.Write(string.Join(",", Wake.LocalMacs().ToArray())); w.Write((byte)((HostProgram.Agent || LogonService.Installed ? 1 : 0) | (HostProgram.Agent ? 2 : 0))); })); } catch { }
             try { Native.WakeDisplay(); CaptureLoop(); }
             catch (Exception ex) { if (running) Log.Write("Session 結束: " + ex.Message); }
             finally
@@ -1257,6 +1282,13 @@ namespace RemoteControl
                 {
                     byte[] m = ch.Receive();
                     BinaryReader r = Msg.Reader(m);
+                    if (HostProgram.Agent && !LogonService.AgentAllows(m[0]))
+                    {
+                        string no = L.T("還沒登入 Windows，登入後才能傳檔案。", "Files can be sent after signing in to Windows.");
+                        if (m[0] == FileMsg.Begin) ch.Send(FileMsg.Str(FileMsg.Fail, no));
+                        else if (m[0] == FileMsg.DownloadRequest) ch.Send(FileMsg.Str(FileMsg.Cancel, no));
+                        continue;
+                    }
                     if ((m[0] >= Proto.MouseMove && m[0] <= Proto.Key) || m[0] == Proto.KeyText)
                         Interlocked.Exchange(ref lastInputMs, clock.ElapsedMilliseconds);
                     switch (m[0])
@@ -1300,7 +1332,11 @@ namespace RemoteControl
                                 break;
                             }
                         case Proto.KeyText:
-                            Native.TypeText(r.ReadString());
+                            {
+                                string typed = r.ReadString();
+                                if (secureDesk != null && secureDesk.Active) secureDesk.SendText(typed);
+                                else Native.TypeText(typed);
+                            }
                             break;
                         case Proto.CaretWatch:
                             caretWatch = r.ReadBoolean();
@@ -1330,7 +1366,12 @@ namespace RemoteControl
                                     if (hq) lock (bwLock) { wantDiv = 1; lastSwitchMs = clock.ElapsedMilliseconds; bwSamples = 0; }
                                 }
                                 forceFull = true;
-                                if (privacy != PrivacyOverlay.IsOn)
+                                bool turnedOff = lastPrivacy == true && !privacy;
+                                lastPrivacy = LockBlack.SessionPrivacy = privacy;
+                                // 鎖定後的自動黑屏：改別的設定時保持黑屏；只有使用者把隱私模式關掉才亮
+                                bool keepBlack = LockBlack.On && !turnedOff;
+                                if (!keepBlack) LockBlack.Cancel();
+                                if (!HostProgram.Agent && !keepBlack && privacy != PrivacyOverlay.IsOn)
                                 {
                                     string err = null;
                                     if (privacy) PrivacyOverlay.Show(Color.Black, out err);
@@ -1367,6 +1408,26 @@ namespace RemoteControl
                                 RunSta(delegate () { if (text.Length > 0) Clipboard.SetText(text); });
                                 break;
                             }
+                        case Proto.ClipSyncWant:
+                            {
+                                bool want = r.ReadBoolean();
+                                if (want && clip == null)
+                                {
+                                    clip = new ClipSync(delegate (byte kind, byte[] data) { if (running) try { ch.Send(ClipSync.Message(kind, data)); } catch { } }, false);
+                                    clip.Start();
+                                }
+                                else if (!want && clip != null) { clip.Stop(); clip = null; }
+                                break;
+                            }
+                        case Proto.ClipSync:
+                            if (clip != null) clip.ApplyMessage(m);
+                            break;
+                        case Proto.Command:
+                            RunCommand(r.ReadByte());
+                            break;
+                        case Proto.Ping:
+                            ch.Send(m);
+                            break;
                         case FileMsg.Begin:
                         case FileMsg.Data:
                         case FileMsg.End:
@@ -1453,12 +1514,32 @@ namespace RemoteControl
             }
             catch (Exception) { }
             if (sound != null) { sound.Stop(); sound = null; }
+            if (clip != null) { clip.Stop(); clip = null; }
             CloseMic();
             CloseCam();
             running = false;
             if (upRecv != null) upRecv.Abort();
             FileSender ds = downSender;
             if (ds != null) ds.Cancel();
+        }
+
+        [DllImport("user32.dll")] static extern bool LockWorkStation();
+
+        static void RunCommand(byte c)
+        {
+            try
+            {
+                if (c == 1) { if (!HostProgram.Agent) { Log.Write("控制端要求鎖定電腦"); LockBlack.Start(); if (!LockWorkStation()) Log.Write("鎖定失敗"); } }
+                else if (c == 2) { if (!LogonService.RequestSas()) Log.Write("無法送出 Ctrl+Alt+Del：沒有安裝登入前連線的服務"); }
+                else if (c == 3)
+                {
+                    Log.Write("控制端要求重新開機");
+                    ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 0");   // 不加 /f：有沒存檔的程式時 Windows 會先問
+                    psi.CreateNoWindow = true; psi.UseShellExecute = false;
+                    Process.Start(psi);
+                }
+            }
+            catch (Exception ex) { Log.Write("執行控制端的要求失敗: " + ex.Message); }
         }
 
         // ---- 網頁版鍵盤打開時：回報正在輸入的位置，讓 iPad 把它捲到鍵盤上方 ----
@@ -1491,6 +1572,7 @@ namespace RemoteControl
         }
 
         // ---- 遠端麥克風：把控制端的聲音播放到 VB-Audio Virtual Cable ----
+        ClipSync clip;              // 複製貼上自動同步（控制端開啟時才有）
         MicPlayer mic;
         LoopbackCapture sound;      // 遠端聲音（控制端要求時才錄）
         bool micFailed;
@@ -1710,9 +1792,13 @@ namespace RemoteControl
         [DllImport("kernel32.dll")]
         static extern bool SetProcessWorkingSetSize(IntPtr proc, IntPtr min, IntPtr max);
 
+        /// <summary>最後一次送出遠端輸入的時間（TickCount；0 = 還沒有）。用來分辨是不是有人在電腦前操作。</summary>
+        public static volatile int LastRemoteInput;
+
         static void Send(INPUT i)
         {
             SendInput(1, new INPUT[] { i }, Marshal.SizeOf(typeof(INPUT)));
+            LastRemoteInput = Environment.TickCount;
         }
 
         static INPUT Mouse(uint flags, uint data, int dx, int dy)
@@ -1847,6 +1933,7 @@ namespace RemoteControl
                 }
             }
             if (list.Count > 0) SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INPUT)));
+            LastRemoteInput = Environment.TickCount;
         }
 
         public static void TrimMemory()

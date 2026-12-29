@@ -10,7 +10,7 @@ A small AnyDesk-style remote desktop made of just two programs. **No runtime to 
 | `RCClient.exe` | **Your PC** (the controller) | Open it when needed, enter IP + password and connect |
 | Web client | iPad / phone | No app needed: open the remote PC's address in Safari (requires Tailscale) |
 
-Features: GPU screen capture (DXGI), encrypted connection, copy & paste text between the PCs, file transfer, remote sound (hear the remote PC), remote microphone, privacy mode (remote screen goes black), black-screen standby after disconnect, automatic lower resolution on slow networks, wake alerts via Telegram with a face-picked camera photo, **Linux SSH sessions (MobaXterm-style: file panel + terminal)**, Chinese / English UI.
+Features: GPU screen capture (DXGI), encrypted connection, automatic copy & paste (text and pictures) between the PCs, file transfer, **connecting before Windows sign-in**, remote lock / restart / Ctrl+Alt+Del, waking a sleeping PC, remote sound (hear the remote PC), remote microphone, privacy mode (remote screen goes black), black-screen standby after disconnect, automatic lower resolution on slow networks, wake alerts via Telegram with a face-picked camera photo, **Linux SSH sessions (MobaXterm-style: file panel + terminal)**, Chinese / English UI.
 
 > Requirements: Windows 10 / 11 (.NET Framework 4.8, built in since Windows 10 1903). Privacy mode needs Windows 10 2004 or later.
 
@@ -193,10 +193,11 @@ powercfg /requests
 Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connect. Tip: put `RCClient.exe` in `%LOCALAPPDATA%\RemoteControl` and create a desktop shortcut.
 
 - Toolbar: full screen (or `Ctrl+Alt+F`), copy & paste between PCs (see below), "Picture" menu (quality, max fps, high quality, smooth, GPU streaming), "Privacy / Sound" menu (privacy mode, microphone, remote sound), "Match resolution" check box
-- **Copy & paste between the two PCs** (text):
-  - "**Send text**": copy text on your PC (Ctrl+C), click this button, then press Ctrl+V on the remote PC to paste it.
-  - "**Get text**": copy text on the remote PC (Ctrl+C), click this button, then press Ctrl+V on your PC to paste it.
-  - Hover over a button to see this hint. To copy *files*, use "File transfer" instead.
+- **Copy & paste between the two PCs** (text and pictures): copy on one side, paste on the other. Turn it off under "Copy & paste" → automatic sync; the manual items for text are in the same menu. Content that password managers mark as private is not sent.
+  - To copy *files*, use "File transfer" instead.
+- "Lock / Restart" menu: lock the remote PC, send Ctrl+Alt+Del (needs the feature below), restart it.
+- "Network" shows which side is slow (your PC, your internet, or the remote side) when the connection is poor.
+- If the connection drops, it reconnects by itself for up to 5 minutes (the host must also be v2).
 - While the window is in front, all keys (including Alt+F4 and arrow keys) go to the remote PC
 
 ### iPad / web client
@@ -214,7 +215,9 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 - **Typing**: tap ⌨ (bottom left) to show the keyboard; any input method works. A bar above the keyboard has Esc, Tab, Ctrl, Alt, Shift, Win, arrows etc. Tap Ctrl/Alt/Shift/Win to latch it, then press the next key for a shortcut.
 - The web client only accepts Tailscale and local connections. To disable it, add `WebPort=0` to `host.ini`.
 - The web client plays the host's sound ("Remote sound" in the menu, on by default).
-- The web client does not support clipboard or file transfer yet (use RCClient).
+- **Copy & paste / files**: ☰ → send or get copied text, send files from the iPad, get files that were copied on the PC (Ctrl+C in File Explorer). One download can be up to 1 GB.
+- ☰ also has lock PC, Ctrl+Alt+Del and restart PC.
+- Locking from the controller or iPad also turns the remote screen black; you can still see and unlock it remotely. Moving the mouse or pressing a key at the PC brings the lock screen back.
 
 ### iPad microphone and camera (for meetings on the remote PC)
 Use this when you join a meeting (Google Meet, Teams...) in the remote PC's browser but want the iPad's microphone and camera. No extra app is needed for the camera.
@@ -233,6 +236,22 @@ The HTTPS address is still reachable only from your own Tailscale network. To re
 - The camera appears on the remote PC the first time you turn it on and stays in the camera list afterwards; uninstalling the host removes it.
 - iPadOS stops the microphone and camera when Safari goes to the background.
 - RCClient (Windows) can send its microphone but not a camera yet.
+
+## Connect before Windows sign-in (optional)
+Normally the host starts after someone signs in to Windows. With this feature you can also reach the sign-in screen after a restart and type the Windows password or PIN there.
+1. On the remote PC, right-click the tray icon and choose "**Allow connecting before Windows sign-in**". This installs a Windows service.
+2. In the Tailscale icon's menu, under Preferences, turn on "**Run unattended**", otherwise Tailscale itself only connects after sign-in.
+
+- Before sign-in only the screen, mouse and keyboard work (no files, clipboard, SSH, microphone or camera). After sign-in the connection moves to the normal host; the clients reconnect by themselves.
+- Anyone who has the Remote Control password can reach the sign-in screen, so use a strong one. Signing in still needs the Windows password.
+- The service runs from `C:\Program Files\RemoteControl` and is updated together with the host. Its copy of the key can only be read by administrators and the system.
+- A BitLocker PIN at startup still has to be typed at the PC.
+- To remove it, choose the same menu item again.
+
+## Wake a sleeping PC (Wake-on-LAN)
+In the connect window, click "**Wake...**". The PC's network card address is filled in after you have connected once (host v2).
+- The wake signal must be sent from **inside the PC's own local network**; it does not travel through Tailscale. Send it from this PC when it is on the same network, or through a Linux machine there that you have an SSH session for (needs `python3`, no root). Ask its administrator first if the machine is not yours.
+- The PC to wake needs Wake-on-LAN turned on in the BIOS and in the network card's settings, and for waking from shutdown a network cable. Some networks block the signal.
 
 ## File transfer (RCClient toolbar "File transfer")
 - **Local → remote**: drag files or folders onto the remote screen, or use "Send files / folder to remote...". They are saved to a folder on the remote desktop.
@@ -338,8 +357,7 @@ On the iPad web client, tap "**Linux (SSH)**" on the sign-in screen or in the �
 
 ## Limitations
 - UAC prompts ("Do you want to allow this app to make changes?") can be seen and clicked remotely: RCHost runs as administrator and starts a small SYSTEM helper (`RCHelper.exe`, bundled inside RCHost — nothing extra to install) that captures and controls the UAC secure desktop. It appears automatically while a UAC prompt is up. To turn it off, add `SecureDesktop=0` to `host.ini`.
-- Still cannot control the Windows lock screen or the sign-in screen (before anyone is logged in). Do not lock the remote PC.
-- No Ctrl+Alt+Del.
+- The sign-in screen can only be reached with "Connect before Windows sign-in" turned on (see above), and so can Ctrl+Alt+Del.
 - The screen is sent as JPEG diffs: fine for normal work, not for video or games.
 
 ## Change password / uninstall
@@ -347,6 +365,8 @@ On the iPad web client, tap "**Linux (SSH)**" on the sign-in screen or in the �
 - Uninstall: run `uninstall-host.cmd` from the `Host` folder, or remove it manually in an administrator PowerShell:
 
 ```powershell
+# Only if "Connect before Windows sign-in" was turned on:
+Start-Process "$env:LOCALAPPDATA\RemoteControl\RCHost.exe" --remove-service -Wait
 Get-Process RCHost -ErrorAction SilentlyContinue | Stop-Process -Force
 schtasks /Delete /TN RemoteControlHost /F
 netsh advfirewall firewall delete rule name="RemoteControl Host"

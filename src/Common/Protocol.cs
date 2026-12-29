@@ -51,6 +51,14 @@ namespace RemoteControl
         public const byte VideoMode = 34;      // bool：控制端要不要顯示卡串流（控制端能解 H.264 才會送 true）
         public const byte ViewSize = 33;       // bool 自動配合解析度, int w, h：控制端顯示遠端畫面的區域（實際像素）
 
+        // v2
+        public const byte HostInfo = 14;       // 被控端→控制端：string 電腦名稱, string 網卡位址（逗號分隔，遠端喚醒用）, byte 旗標（1 = 可送 Ctrl+Alt+Del、登入前也能連；2 = 目前在登入前）
+        public const byte Bye = 15;            // 被控端→控制端：byte（1 被另一台控制端接手、2 在被控端按了斷開）：不要自動重連
+        public const byte ClipSync = 50;       // 雙向：byte 種類（1 文字 UTF-8、2 PNG）+ 內容：複製貼上自動同步
+        public const byte ClipSyncWant = 51;   // 控制端→被控端：bool 要不要自動同步
+        public const byte Command = 53;        // 控制端→被控端：byte（1 鎖定、2 Ctrl+Alt+Del、3 重新開機）
+        public const byte Ping = 52;           // 控制端→被控端：long；被控端原樣送回（量連線延遲）
+
         static readonly RandomNumberGenerator rng = RandomNumberGenerator.Create();
 
         public static byte[] RandomBytes(int n)

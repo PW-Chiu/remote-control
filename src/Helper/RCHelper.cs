@@ -195,6 +195,7 @@ namespace RemoteControlHelper
                         case 'B': { byte b = r.ReadByte(); bool dn = r.ReadByte() != 0; int x = r.ReadInt32(), y = r.ReadInt32(); if (testMode) Log("IN B " + b + " " + (dn ? 1 : 0) + " " + x + " " + y); else { MouseMove(x, y); MouseButton(b, dn); } break; }
                         case 'W': { int d = r.ReadInt32(); bool hor = r.ReadByte() != 0; if (testMode) Log("IN W " + d + " " + (hor ? 1 : 0)); else MouseWheel(d, hor); break; }
                         case 'K': { ushort vk = r.ReadUInt16(); bool dn = r.ReadByte() != 0; bool ext = r.ReadByte() != 0; if (testMode) Log("IN K " + vk + " " + (dn ? 1 : 0) + " " + (ext ? 1 : 0)); else Key(vk, dn, ext); break; }
+                        case 'T': { string s = r.ReadString(); if (testMode) Log("IN T " + s.Length); else TypeText(s); break; }
                         case 'X': running = false; break;
                         default: Log("未知輸入指令 " + op); break;
                     }
@@ -365,6 +366,35 @@ namespace RemoteControlHelper
         {
             INPUT i = new INPUT(); i.type = 0; i.u.mi.dwFlags = horizontal ? 0x1000u : 0x0800u; i.u.mi.mouseData = unchecked((uint)delta); SendOne(i);
         }
+
+        /// <summary>打字：英數符號用真的按鍵（登入畫面的 PIN 欄位比較認得），其他用 Unicode。內容不寫進紀錄（可能是密碼）。</summary>
+        static void TypeText(string s)
+        {
+            foreach (char c in s)
+            {
+                if (c == '\r') continue;
+                if (c == '\n' || c == '\t') { ushort k = (ushort)(c == '\n' ? 0x0D : 0x09); Key(k, true, false); Key(k, false, false); continue; }
+                short m = c < 127 ? VkKeyScan(c) : (short)-1;
+                int shift = (m >> 8) & 0xff;
+                if (m != -1 && shift <= 1)
+                {
+                    ushort vk = (ushort)(m & 0xff);
+                    bool caps = c < 127 && char.IsLetter(c) && (GetKeyState(0x14) & 1) != 0;
+                    bool sh = (shift == 1) != caps;
+                    if (sh) Key(0x10, true, false);
+                    Key(vk, true, false); Key(vk, false, false);
+                    if (sh) Key(0x10, false, false);
+                    continue;
+                }
+                for (int up = 0; up < 2; up++)
+                {
+                    INPUT i = new INPUT(); i.type = 1; i.u.ki.wScan = c; i.u.ki.dwFlags = 0x0004u | (up == 1 ? 0x0002u : 0u);
+                    SendOne(i);
+                }
+            }
+        }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "VkKeyScanW")] static extern short VkKeyScan(char c);
+        [DllImport("user32.dll")] static extern short GetKeyState(int vk);
 
         static void Key(ushort vk, bool down, bool extended)
         {

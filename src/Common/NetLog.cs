@@ -150,6 +150,10 @@ namespace RemoteControl
         int ok, lost;
         public PingStat(string name) { this.name = name; }
 
+        /// <summary>這段時間是不是明顯不順（完全沒回應的不算：有些路由器、電腦本來就不回 ping）。</summary>
+        public bool Bad(int limitMs) { return ok > 0 && (sum / ok > limitMs || lost * 5 >= ok + lost); }
+        public long Average { get { return ok > 0 ? sum / ok : -1; } }
+
         public void Probe(string target)
         {
             if (string.IsNullOrEmpty(target)) { lost++; return; }
@@ -182,6 +186,8 @@ namespace RemoteControl
         readonly Func<string> stats;       // 這 10 秒的畫面統計
         readonly Action<string> send;      // 傳回被控端
         volatile bool disconnected;
+        /// <summary>每 10 秒回報一次哪一段網路慢：0 良好、1 這台電腦到路由器、2 這邊的對外網路、3 到遠端的路上或遠端那邊；第二個數字是到遠端的延遲（ms，-1 = 不知道）。</summary>
+        public Action<int, long> Verdict;
         readonly int gen = Interlocked.Increment(ref generation);
 
         public ClientNetMonitor(string addr, Func<string> stats, Action<string> send)
@@ -235,6 +241,9 @@ namespace RemoteControl
                         if (wait > 0) Thread.Sleep(wait);
                     }
                     if (n++ % 6 == 0) path = NetLog.TailscalePath(host);
+                    int where = router.Bad(30) ? 1 : net.Bad(120) ? 2 : home.Bad(150) ? 3 : 0;
+                    Action<int, long> vd = Verdict;
+                    if (vd != null && !disconnected) try { vd(where, home.Average); } catch { }
                     Emit((offAtStart ? "控制端（已斷線） | " : "控制端 | ") + router.Take() + " | " + net.Take() + " | " + home.Take() + " | " + stats() + " | " + meter.Sample() + " | " + path);
                     if (offAtStart) after++;
                 }

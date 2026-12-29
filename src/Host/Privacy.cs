@@ -35,7 +35,9 @@ namespace RemoteControl
         }
 
         /// <summary>進入黑屏待命（保持可連線，不會觸發待機）。</summary>
-        public static void EnterStandbyBlack()
+        public static void EnterStandbyBlack() { EnterStandbyBlack(true); }
+
+        public static void EnterStandbyBlack(bool notify)
         {
             string err;
             if (Show(Color.Black, out err))
@@ -43,7 +45,7 @@ namespace RemoteControl
                 ExitOnLocalInput = true;
                 // 不是「新式待機」的電腦：關螢幕不會待機斷線，可以真的關掉背光
                 if (!Native.IsModernStandby()) Native.MonitorOff();
-                WakeNotifier.Arm();     // 有人喚醒就用 Telegram 通知（只通知一次）
+                if (notify) WakeNotifier.Arm();     // 有人喚醒就用 Telegram 通知（只通知一次）
             }
             else Log.Write("黑屏待命失敗: " + err);
         }
