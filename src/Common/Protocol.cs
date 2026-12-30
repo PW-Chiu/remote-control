@@ -49,7 +49,7 @@ namespace RemoteControl
         public const byte SyncTest = 37;       // 控制端→被控端：開始同步測試（閃一下＋嗶一聲，12 次）。被控端→控制端：int x, y（方塊中心在畫面裡的位置）
         public const byte Smooth = 36;         // bool：控制端在看影片、先緩衝再播（被控端可以多送幾張在途中）
         public const byte VideoMode = 34;      // bool：控制端要不要顯示卡串流（控制端能解 H.264 才會送 true）
-        public const byte ViewSize = 33;       // bool 自動配合解析度, int w, h：控制端顯示遠端畫面的區域（實際像素）
+        public const byte ViewSize = 33;       // bool 自動配合解析度, int w, h：控制端顯示遠端畫面的區域（實際像素）；v2 起可再加 byte 方式（0 = 只換 1:1 剛好的，1 = 換成比例最接近的，可以縮放）
 
         // v2
         public const byte HostInfo = 14;       // 被控端→控制端：string 電腦名稱, string 網卡位址（逗號分隔，遠端喚醒用）, byte 旗標（1 = 可送 Ctrl+Alt+Del、登入前也能連；2 = 目前在登入前）

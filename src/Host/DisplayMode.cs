@@ -1,5 +1,7 @@
 ﻿// 自動配合解析度：控制端勾選後，被控端有能在控制端畫面 1:1 顯示的解析度時，連線期間暫時換成它，
 // 讓遠端畫面不必縮小顯示（文字最清楚）；斷線、取消勾選或被控端結束時改回原本的解析度。
+// iPad 等平板用「配合比例」：螢幕比例跟平板差很多時（例如 21:9 的寬螢幕在 4:3 左右的 iPad 上只佔一小條），
+// 換成比例最接近平板的解析度（會縮放，但畫面大很多）；差不多的就不換。
 // 只做「暫時」的變更（不寫進 Windows 設定），萬一被控端當掉，重新啟動或重新開機都會恢復。
 using System;
 using System.Collections.Generic;
@@ -67,6 +69,43 @@ namespace RemoteControl
             return best;
         }
 
+        /// <summary>同樣大小時：原本的更新率最好，其次越高越好。</summary>
+        static int HzScore(Mode m, Mode native) { return (m.Hz == native.Hz ? 10000 : 0) + m.Hz; }
+
+        /// <summary>遠端畫面縮放後佔控制端畫面多少（0～1）。</summary>
+        static double Fill(Mode m, int tw, int th)
+        {
+            double s = Math.Min((double)tw / m.W, (double)th / m.H);
+            return s * m.W * s * m.H / ((double)tw * th);
+        }
+
+        /// <summary>
+        /// 配合比例：挑縮放後最能填滿控制端畫面的解析度。比原本多填滿至少 10% 才換（比例差不多就不動）；
+        /// 一樣滿的挑像素多的（比較清楚），但不超過原本的解析度，也不少於原本像素的一半。
+        /// </summary>
+        public static Mode PickFit(List<Mode> modes, Mode native, int tw, int th)
+        {
+            double need = Fill(native, tw, th) + 0.10, maxF = 0;
+            List<Mode> ok = new List<Mode>();
+            foreach (Mode m in modes)
+            {
+                if (m.W > native.W || m.H > native.H || m.W < 1024 || m.H < 720) continue;
+                if ((long)m.W * m.H * 2 < (long)native.W * native.H) continue;     // 像素少於原本一半：字太糊，寧可不換
+                double f = Fill(m, tw, th);
+                if (f < need) continue;
+                ok.Add(m); maxF = Math.Max(maxF, f);
+            }
+            Mode best = native; bool found = false;
+            foreach (Mode m in ok)
+            {
+                if (Fill(m, tw, th) < maxF - 0.02) continue;
+                long px = (long)m.W * m.H, bp = (long)best.W * best.H;
+                if (!found || px > bp || (px == bp && HzScore(m, native) > HzScore(best, native)))
+                { best = m; found = true; }
+            }
+            return best;
+        }
+
         static List<Mode> Modes(string device, out Mode native)
         {
             DEVMODE cur = New();
@@ -91,7 +130,7 @@ namespace RemoteControl
         }
 
         /// <summary>控制端畫面大小改變（或取消勾選時 enable = false）。在背景執行緒呼叫。</summary>
-        public static void Match(bool enable, int tw, int th)
+        public static void Match(bool enable, int tw, int th, bool fit)
         {
             lock (l)
             {
@@ -106,7 +145,7 @@ namespace RemoteControl
                 string dev = Screen.PrimaryScreen.DeviceName;
                 Mode native;
                 List<Mode> modes = Modes(dev, out native);
-                Mode want = Pick(modes, native, tw, th);
+                Mode want = fit ? PickFit(modes, native, tw, th) : Pick(modes, native, tw, th);
                 DEVMODE now = New();
                 EnumDisplaySettings(dev, ENUM_CURRENT_SETTINGS, ref now);
                 if (now.dmPelsWidth == want.W && now.dmPelsHeight == want.H) return;

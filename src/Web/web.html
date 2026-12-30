@@ -201,6 +201,7 @@
   <div class="row"><span data-en="Quality">畫質</span>
     <select id="quality"><option value="35" data-en="Smooth">流暢</option><option value="55" data-en="Normal">一般</option><option value="75" data-en="Sharp">清晰</option><option value="90" data-en="Sharpest">最清晰</option></select></div>
   <div class="row"><span data-en="High quality mode">高畫質模式</span><input type="checkbox" id="hq" style="width:22px;height:22px;accent-color:var(--accent)"></div>
+  <div class="row"><span data-en="Fit screen shape">自動配合比例</span><input type="checkbox" id="fitRes" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="row"><span data-en="Privacy mode">隱私模式</span><input type="checkbox" id="privacy2" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="row"><span data-en="Remote sound">遠端聲音</span><input type="checkbox" id="snd" style="width:22px;height:22px;accent-color:var(--accent)"></div>
   <div class="row"><span data-en="Microphone">麥克風</span><input type="checkbox" id="mic" style="width:22px;height:22px;accent-color:var(--accent)"></div>
@@ -281,7 +282,7 @@ function toggleLang() { lang = lang === 'en' ? 'zh' : 'en'; store.set('lang', la
 var prefs = {
   mode: store.get('mode', 'pad'), quality: store.get('quality', 55),
   privacy: store.get('privacy', true), offOnExit: store.get('offOnExit', true), hq: store.get('hq', false),
-  sound: store.get('sound', true)
+  sound: store.get('sound', true), fitRes: store.get('fitRes', true)
 };
 
 // ---------- 遠端聲音：被控端送來 16 位元立體聲，一段 20 毫秒；排在上一段後面接著播 ----------
@@ -555,6 +556,7 @@ function startSession() {
   $('privacy2').checked = prefs.privacy;
   $('quality').value = String(prefs.quality);
   $('hq').checked = prefs.hq;
+  $('fitRes').checked = prefs.fitRes;
   setMode(prefs.mode);
   W = H = 0; view.zoomed = false; hostCur.known = false; rcur.width = 0;
   sendSettings();
@@ -563,8 +565,22 @@ function startSession() {
   sendSoundWant();
   hostV2 = false; hostClip = null; hostBye = 0; xferReset();
   send(51, function (w) { w.bool(true); });        // ClipSyncWant：遠端複製了東西就告訴我
+  sentFit = ''; sendViewSize();
   settle();
 }
+
+// 自動配合比例：告訴被控端這台的螢幕大小（實際像素），遠端螢幕比例跟這台差很多時，連線期間暫時換成比例接近的解析度。
+// 用整個螢幕的大小，不用網頁可見的大小：打開鍵盤、分割畫面時才不會一直換
+var sentFit = '', fitTimer = null;
+function sendViewSize() {
+  var r = window.devicePixelRatio || 1, a = screen.width, b = screen.height, land = innerWidth >= innerHeight;
+  var w = Math.round((land ? Math.max(a, b) : Math.min(a, b)) * r), h = Math.round((land ? Math.min(a, b) : Math.max(a, b)) * r);
+  var k = prefs.fitRes + ':' + w + 'x' + h;
+  if (k === sentFit) return;
+  sentFit = k;
+  send(33, function (x) { x.bool(prefs.fitRes); x.i32(w); x.i32(h); x.u8(1); });
+}
+addEventListener('resize', function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (ws) sendViewSize(); }, 800); });
 
 function endSession(msg) {
   xferReset(); closeSheet();
@@ -1018,7 +1034,7 @@ function setMode(m) {
   prefs.mode = m; store.set('mode', m);
   var bs = $('modeSeg').querySelectorAll('button');
   for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute('data-m') === m ? 'on' : '';
-  $('help').innerHTML = lang === 'en' ? HELP_EN[m] + '<br>A mouse or trackpad also works directly.<br>⌨ Keyboard: any input method works; tap Ctrl/Alt/Shift/Win in the bar to latch it, then press the next key for a shortcut (tap Win again = Start menu). On a hardware keyboard ⌘ acts as Ctrl.' : HELP[m] + '<br>接滑鼠或巧控板也可以直接用。<br>⌨ 鍵盤：可用中文輸入法；下方列的 Ctrl/Alt/Shift/Win 按一下亮起，再按下一個鍵就是組合鍵（Win 亮起時再按一次 = 開始功能表）。實體鍵盤的 ⌘ 當 Ctrl 用。';
+  $('help').innerHTML = lang === 'en' ? HELP_EN[m] + '<br>A mouse or trackpad also works directly.<br>⌨ Keyboard: any input method works; tap Ctrl/Alt/Shift/Win in the bar to latch it, then press the next key for a shortcut (tap Win again = Start menu). On a hardware keyboard ⌘ acts as Ctrl, ⌘ + . is Esc, and Shift alone switches the remote input method between Chinese and English.' : HELP[m] + '<br>接滑鼠或巧控板也可以直接用。<br>⌨ 鍵盤：可用中文輸入法；下方列的 Ctrl/Alt/Shift/Win 按一下亮起，再按下一個鍵就是組合鍵（Win 亮起時再按一次 = 開始功能表）。實體鍵盤的 ⌘ 當 Ctrl 用，⌘ + .（句點）是 Esc，單按 Shift 切換遠端輸入法的中／英。';
 }
 $('modeSeg').addEventListener('click', function (e) { var m = e.target.getAttribute('data-m'); if (m) setMode(m); });
 $('fab').addEventListener('click', function () {
@@ -1027,6 +1043,9 @@ $('fab').addEventListener('click', function () {
 stage.addEventListener('touchstart', function () { $('menu').style.display = 'none'; }, { passive: true });
 $('quality').addEventListener('change', function () {
   prefs.quality = parseInt($('quality').value, 10); store.set('quality', prefs.quality); sendSettings();
+});
+$('fitRes').addEventListener('change', function () {
+  prefs.fitRes = $('fitRes').checked; store.set('fitRes', prefs.fitRes); sendViewSize();
 });
 $('hq').addEventListener('change', function () {
   prefs.hq = $('hq').checked; store.set('hq', prefs.hq); sendSettings();
@@ -1291,6 +1310,8 @@ var CODE = { Backspace: 8, Tab: 9, Enter: 13, NumpadEnter: 13, Escape: 27, Space
   Backquote: 192, BracketLeft: 219, Backslash: 220, BracketRight: 221, Quote: 222 };
 var KEYNAME = { Backspace: 8, Tab: 9, Enter: 13, Escape: 27, PageUp: [33, 1], PageDown: [34, 1], End: [35, 1], Home: [36, 1],
   ArrowLeft: [37, 1], ArrowUp: [38, 1], ArrowRight: [39, 1], ArrowDown: [40, 1], Delete: [46, 1], Insert: [45, 1] };
+// 巧控鍵盤沒有 Esc：跟 iPad 一樣用 ⌘ + .（句點）
+function isEsc(e) { return e.metaKey && !e.ctrlKey && !e.altKey && (e.code === 'Period' || e.key === '.'); }
 function vkOf(e) {
   var c = e.code || '', v;
   if (/^Key[A-Z]$/.test(c)) return [c.charCodeAt(3), 0];
@@ -1311,9 +1332,16 @@ function charVk(ch) {
 function resetKb() { kb.value = SENT; try { kb.setSelectionRange(1, 1); } catch (e) {} }
 var composing = false, lastComposed = null;
 
+// 單按 Shift（中間沒按別的鍵）：送一次 Shift 給遠端，跟在 Windows 上一樣切換輸入法的中／英
+var shiftAlone = false;
+kb.addEventListener('keyup', function (e) {
+  if (e.key === 'Shift' && shiftAlone && !composing) { shiftAlone = false; combo(16, false, {}); }
+});
 kb.addEventListener('keydown', function (e) {
+  shiftAlone = e.key === 'Shift' && !e.repeat;
   if (e.isComposing || e.keyCode === 229 || composing) return;      // 輸入法組字中，交給輸入法
   if (/^(Control|Alt|Shift|Meta|CapsLock|OS)$/.test(e.key)) return;
+  if (isEsc(e)) { e.preventDefault(); clearSticky(); combo(27, false, {}); return; }
   var m = mergeMods(e), hasMod = m.ctrl || m.alt || m.win;
   var printable = e.key && e.key.length === 1;
   if (printable && !hasMod) return;                                  // 一般字元走文字輸入（支援輸入法）
@@ -1389,6 +1417,11 @@ function capsTap() { key(20, true, false); key(20, false, false); }
 document.addEventListener('keydown', function (e) {
   if (!hwTarget(e) || e.isComposing || e.keyCode === 229) return;
   if (e.code === 'CapsLock') { e.preventDefault(); capsTap(); return; }  // iPad：開啟時只送按下、關閉時只送放開
+  if (isEsc(e)) {                                                    // ⌘ + . = Esc：先放開 ⌘（遠端是 Ctrl），才不會變成 Ctrl+Esc
+    e.preventDefault();
+    for (var c in hwDown) if (hwDown.hasOwnProperty(c) && /^Meta/.test(c)) { key(hwDown[c][0], false, !!hwDown[c][1]); delete hwDown[c]; }
+    combo(27, false, {}); return;
+  }
   var v = HWMOD[e.code] || vkOf(e);
   if (!v) return;
   e.preventDefault();

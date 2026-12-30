@@ -211,7 +211,9 @@ Open `RCClient.exe`, enter `IP` or `IP:port` and the password, then click Connec
 - ☰ menu (bottom left, in the black border): touch mode (trackpad / direct), quality, privacy mode, reset zoom, disconnect, language.
 - **Trackpad mode**: one finger moves the pointer, tap = left click, double tap = double click, tap then hold = drag; two-finger tap = right click, two-finger swipe = scroll, pinch = zoom.
 - **Direct mode**: tap where you want to click, one-finger drag, long press = right click.
-- Bluetooth mice, trackpads and hardware keyboards work too (⌘ acts as Ctrl).
+- Bluetooth mice, trackpads and hardware keyboards work too (⌘ acts as Ctrl; ⌘ + . is Esc; Shift alone switches the remote input method between Chinese and English).
+- **Fit screen shape (in the menu, on by default)**: when the remote screen's shape is very different from the iPad's (for example a 21:9 ultrawide), it temporarily switches to a resolution closer to the iPad's shape while connected, so the picture is much bigger; similar shapes are left alone. It switches back when you disconnect.
+- The page updates itself when a new version is ready: right away if you are not connected, otherwise after you disconnect.
 - **Typing**: tap ⌨ (bottom left) to show the keyboard; any input method works. A bar above the keyboard has Esc, Tab, Ctrl, Alt, Shift, Win, arrows etc. Tap Ctrl/Alt/Shift/Win to latch it, then press the next key for a shortcut.
 - The web client only accepts Tailscale and local connections. To disable it, add `WebPort=0` to `host.ini`.
 - The web client plays the host's sound ("Remote sound" in the menu, on by default).
@@ -251,6 +253,7 @@ Normally the host starts after someone signs in to Windows. With this feature yo
 ## Wake a sleeping PC (Wake-on-LAN)
 In the connect window, click "**Wake...**". The PC's network card address is filled in after you have connected once (host v2).
 - The wake signal must be sent from **inside the PC's own local network**; it does not travel through Tailscale. Send it from this PC when it is on the same network, or through a Linux machine there that you have an SSH session for (needs `python3`, no root). Ask its administrator first if the machine is not yours.
+- **Wake a home PC from outside**: choose "Home router (address + port)" and enter your home's public address and port (for example the router's DDNS name, `xxx.tplinkdns.com:40009`). Set up the router first: a fixed IP (address reservation), IP-MAC binding, and UDP port forwarding to port 9 on that PC. Your home connection also needs a public IP.
 - The PC to wake needs Wake-on-LAN turned on in the BIOS and in the network card's settings, and for waking from shutdown a network cable. Some networks block the signal.
 
 ## File transfer (RCClient toolbar "File transfer")

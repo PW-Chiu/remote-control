@@ -1399,7 +1399,8 @@ namespace RemoteControl
                             {
                                 bool en = r.ReadBoolean();
                                 int vw = r.ReadInt32(), vh = r.ReadInt32();
-                                DisplayMode.Match(en, vw, vh);
+                                bool fit = r.BaseStream.Position < r.BaseStream.Length && r.ReadByte() == 1;
+                                DisplayMode.Match(en, vw, vh, fit);
                                 break;
                             }
                         case Proto.ClipSet:
