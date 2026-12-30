@@ -722,11 +722,20 @@ function handle(buf) {
 // ---------- 畫面縮放與位置 ----------
 // 從主畫面圖示打開時，網頁會延伸到 iPad 狀態列底下，那裡的內容會被系統弄模糊：遠端畫面要避開
 function statusBar() { return parseFloat(getComputedStyle(stage).getPropertyValue('padding-top')) || 0; }
+// iPad 底部橫條（回主畫面的手勢區）的高度
+var homeProbe = null;
+function homeBar() {
+  if (!homeProbe) { homeProbe = document.createElement('div'); homeProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none'; document.body.appendChild(homeProbe); }
+  return homeProbe.offsetHeight || 0;
+}
+// 畫面上下各留一點：下面避開底部橫條（滑到那裡很容易誤觸回主畫面），上面不貼著頂端
+var TOP_GAP = 8;
 function layout() {
   if (!W) return;
   view.bar = statusBar();
   view.full = Devices.full();
-  var vw = innerWidth, vh = view.full - view.bar;
+  view.bot = Math.max(32, homeBar() + 12);
+  var vw = innerWidth, vh = view.full - view.bar - TOP_GAP - view.bot;
   view.fit = Math.min(vw / W, vh / H);
   if (!view.zoomed) view.scale = view.fit;
   clampView(); apply();
@@ -743,8 +752,8 @@ function region() {
 function clampView() {
   var vw = innerWidth, rg = region(), vh = rg.b - rg.t, cw = W * view.scale, ch = H * view.scale;
   view.ox = cw <= vw ? (vw - cw) / 2 : Math.min(0, Math.max(vw - cw, view.ox));
-  // 上下置中，但下面盡量留 32 的黑邊給按鈕
-  view.oy = ch <= vh ? Math.max(rg.t, Math.min(rg.b - 32 - ch, rg.t + (vh - ch) / 2)) : Math.min(rg.t, Math.max(rg.b - ch, view.oy));
+  // 上下置中，但下面盡量留黑邊（避開 iPad 底部橫條，也給按鈕用）
+  view.oy = ch <= vh ? Math.max(rg.t, Math.min(rg.b - (view.bot || 32) - ch, rg.t + (vh - ch) / 2)) : Math.min(rg.t, Math.max(rg.b - ch, view.oy));
 }
 // 把遠端正在輸入的位置（插入點；不知道時用游標位置）移到鍵盤上方
 var caret = null;
@@ -1343,6 +1352,7 @@ kb.addEventListener('keyup', function (e) {
 });
 kb.addEventListener('keydown', function (e) {
   shiftAlone = e.key === 'Shift' && !e.repeat;
+  if (!e.isComposing && e.keyCode !== 229) composing = false;       // 輸入法（或隨手寫）沒送組字結束：不要一直卡在組字中
   if (e.isComposing || e.keyCode === 229 || composing) return;      // 輸入法組字中，交給輸入法
   if (/^(Control|Alt|Shift|Meta|CapsLock|OS)$/.test(e.key)) return;
   if (isEsc(e)) { e.preventDefault(); clearSticky(); combo(27, false, {}); return; }
@@ -1397,8 +1407,14 @@ if (window.visualViewport) {
   visualViewport.addEventListener('resize', function () { if (keys.style.display !== 'flex') layout(); });
   visualViewport.addEventListener('scroll', placeKeys);
 }
-kb.addEventListener('focus', function () { resetKb(); showKeys(true); setTimeout(placeKeys, 300); });
-kb.addEventListener('blur', function () { showKeys(false); window.scrollTo(0, 0); });
+// Apple Pencil 點畫面時，iPad 的「隨手寫」可能把焦點搶到這個隱藏的打字框：不是按 ⌨ 打開的就馬上放掉，鍵盤照實體鍵盤處理
+var kbAsked = 0, penAt = 0;
+stage.addEventListener('pointerdown', function (e) { if (e.pointerType === 'pen') penAt = Date.now(); }, true);
+kb.addEventListener('focus', function () {
+  if (Date.now() - penAt < 1500 && Date.now() - kbAsked > 1500) { composing = false; kb.blur(); return; }
+  resetKb(); showKeys(true); setTimeout(placeKeys, 300);
+});
+kb.addEventListener('blur', function () { composing = false; showKeys(false); window.scrollTo(0, 0); });
 
 // 實體鍵盤（藍牙／外接）：沒開螢幕鍵盤時，按下／放開直接送到遠端（中文請用遠端電腦的輸入法）
 // Cmd 當成 Ctrl（跟上面一致），Option 是 Alt
@@ -1451,7 +1467,7 @@ function onTap(el, fn) {
   el.addEventListener('mousedown', function (e) { e.preventDefault(); });
   el.addEventListener('click', function (e) { fn(e); });
 }
-onTap($('kbBtn'), function () { if (kbOpen()) kb.blur(); else kb.focus(); });
+onTap($('kbBtn'), function () { if (kbOpen()) kb.blur(); else { kbAsked = Date.now(); kb.focus(); } });
 // 網頁被捲動時，iPad 判斷點在哪裡會跟畫面對不上，最下面的按鈕要點兩次。沒開鍵盤時一律捲回原位
 addEventListener('scroll', function () { if (keys.style.display !== 'flex' && (scrollX || scrollY)) window.scrollTo(0, 0); });
 // 鍵盤按鈕的前幾次點擊寫進 network.log（位置、捲動、焦點），按了沒反應時才查得到原因
