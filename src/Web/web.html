@@ -844,8 +844,11 @@ stage.addEventListener('touchstart', function (e) {
   if (ts.length === 1 && !g) {
     var t = ts[0];
     // 落點剛好在滑鼠游標上：是觸控板的按壓被當成觸控，照滑鼠處理（按住就是按住左鍵）
+    // 按下去的位置可能跟游標差一兩點（換算到遠端就是好幾個像素，小圖示會點不到）：以游標為準，之後只加上按著移動的距離
     if (hover && Math.hypot(t.clientX - hover.x, t.clientY - hover.y) < 3) {
-      g = { type: 'mouse' }; mousePos(t); mouseSet(0, true);
+      g = { type: 'mouse', dx: hover.x - t.clientX, dy: hover.y - t.clientY };
+      press.note('差' + Math.round(Math.hypot(g.dx, g.dy) * 10) / 10);
+      mousePos({ clientX: hover.x, clientY: hover.y }); mouseSet(0, true);
       return;
     }
     hover = null;
@@ -882,7 +885,7 @@ stage.addEventListener('touchmove', function (e) {
   if (!g) return;
   var ts = e.touches, now = Date.now();
   lastTouch = now; press.move();
-  if (g.type === 'mouse') { mousePos(ts[0]); queueMove(); return; }
+  if (g.type === 'mouse') { mousePos({ clientX: ts[0].clientX + g.dx, clientY: ts[0].clientY + g.dy }); queueMove(); return; }
   if (g.type === 'one' && ts.length === 1) {
     var t = ts[0], dx = t.clientX - g.lx, dy = t.clientY - g.ly, dt = Math.max(1, now - g.lt);
     g.lx = t.clientX; g.ly = t.clientY; g.lt = now;
@@ -1001,7 +1004,8 @@ var press = (function () {
       if (seq.length < 40) seq.push(e.type + (e.pointerType ? ':' + e.pointerType : '') + (e.button > 0 ? '/' + e.button : '') + (g && g.type === 'mouse' ? '(當滑鼠)' : ''));
       clearTimeout(timer); timer = setTimeout(out, 1500);
     },
-    move: function () { if (left > 0 && timer) { moves++; clearTimeout(timer); timer = setTimeout(out, 1500); } }
+    move: function () { if (left > 0 && timer) { moves++; clearTimeout(timer); timer = setTimeout(out, 1500); } },
+    note: function (s) { if (left > 0 && seq.length < 40) seq.push(s); }
   };
 })();
 stage.addEventListener('pointerdown', mouseDownEv);
