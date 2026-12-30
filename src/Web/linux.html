@@ -347,6 +347,9 @@ addEventListener('resize', fitViewport);
 
 function show(id) { ['busy', 'login', 'pick', 'main'].forEach(x => $(x).classList.toggle('hidden', x !== id)); document.documentElement.classList.toggle('dark', id === 'main'); if (id === 'main') fitViewport(); }
 let toastTimer = null;
+// 網頁有新版時：開著終端機、正在填表單或打字就先不重新整理（見 devices.js）
+Devices.busy = () => inSession || formOpen || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+Devices.notice = msg => toast(msg, 6000);
 function toast(msg, ms) {
   const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), ms || 2500);

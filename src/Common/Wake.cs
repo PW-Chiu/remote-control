@@ -2,6 +2,7 @@
 // 封包只能在同一個區域網路裡廣播，所以要由那個網路裡一台開著的機器來送：
 //   - 這台電腦自己（在同一個網路時）
 //   - 一台可以用 SSH 登入的 Linux（一般帳號就可以，不需要 root）
+//   - 家裡的路由器：在路由器設好「連接埠轉送」和「IP 與 MAC 綁定」後，從外面送到路由器的網址，由它轉給電腦
 using System;
 using System.Collections.Generic;
 using System.Net;
@@ -95,6 +96,42 @@ namespace RemoteControl
                 }
             }
             return ok;
+        }
+
+        /// <summary>「網址:埠」拆開；沒寫埠用 9。格式不對回傳 false。</summary>
+        public static bool ParseRouter(string s, out string host, out int port)
+        {
+            host = (s ?? "").Trim(); port = 9;
+            if (host.StartsWith("udp://", StringComparison.OrdinalIgnoreCase)) host = host.Substring(6);
+            host = host.TrimEnd('/');
+            int c = host.LastIndexOf(':');
+            if (c > 0 && host.IndexOf(':') == c)
+            {
+                if (!int.TryParse(host.Substring(c + 1), out port) || port < 1 || port > 65535) return false;
+                host = host.Substring(0, c);
+            }
+            if (host.Length == 0 || host.Length > 253) return false;
+            foreach (char ch in host) if (!(char.IsLetterOrDigit(ch) || ch == '.' || ch == '-')) return false;
+            return true;
+        }
+
+        /// <summary>送到路由器的網址和埠，由路由器轉送給電腦。回傳送到的 IP。</summary>
+        public static IPAddress SendRouter(string target, IEnumerable<string> macs)
+        {
+            string host; int port;
+            if (!ParseRouter(target, out host, out port)) throw new ArgumentException("router");
+            IPAddress ip = null;
+            foreach (IPAddress a in Dns.GetHostAddresses(host)) if (a.AddressFamily == AddressFamily.InterNetwork) { ip = a; break; }
+            if (ip == null) throw new Exception(L.T("找不到這個網址：", "Cannot find this address: ") + host);
+            using (UdpClient c = new UdpClient(AddressFamily.InterNetwork))
+            {
+                foreach (string mac in macs)
+                {
+                    byte[] p = Packet(mac);
+                    for (int i = 0; i < 3; i++) c.Send(p, p.Length, new IPEndPoint(ip, port));
+                }
+            }
+            return ip;
         }
 
         /// <summary>

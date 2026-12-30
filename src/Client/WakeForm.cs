@@ -1,5 +1,5 @@
 ﻿// 「喚醒」視窗：把睡眠或關機中的電腦叫醒。
-// 可以從這台電腦直接送（在同一個網路時），或登入同一個網路裡的 Linux，由它代送。
+// 可以從這台電腦直接送（在同一個網路時）、登入同一個網路裡的 Linux 由它代送，或送到家裡路由器的網址由它轉送。
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -13,7 +13,7 @@ using Renci.SshNet.Common;
 
 namespace RemoteControl
 {
-    /// <summary>每台電腦的喚醒設定：地址 \t 網卡位址（逗號分隔） \t 由誰送（空 = 這台電腦；否則 帳號@主機:埠）</summary>
+    /// <summary>每台電腦的喚醒設定：地址 \t 網卡位址（逗號分隔） \t 由誰送（空 = 這台電腦；router:網址:埠 = 路由器；否則 帳號@主機:埠）</summary>
     static class WakeStore
     {
         static string PathName
@@ -65,7 +65,9 @@ namespace RemoteControl
         protected override void OnLoad(EventArgs e) { Dpi.FitForm(this, new SizeF(9F, 20F)); Theme.Roundify(this); base.OnLoad(e); }
 
         readonly string addr;
-        readonly TextBox macs = new TextBox(), pw = new TextBox();
+        readonly TextBox macs = new TextBox(), pw = new TextBox(), router = new TextBox();
+        readonly Label pwLabel = new Label();
+        const string RouterPrefix = "router:";
         readonly ComboBox via = new FlatCombo();
         readonly Label status = new Label();
         readonly Button go;
@@ -96,11 +98,13 @@ namespace RemoteControl
             via.DropDownStyle = ComboBoxStyle.DropDownList; via.FlatStyle = FlatStyle.Flat;
             via.SetBounds(134, 100, 282, 30);
             via.Items.Add(L.T("這台電腦（要在同一個網路）", "This PC (must be on the same network)"));
+            via.Items.Add(L.T("家裡的路由器（網址＋連接埠）", "Home router (address + port)"));
             foreach (SshSite s in sites) via.Items.Add("Linux: " + s.Label);
             Controls.Add(via);
 
-            Add(L.T("Linux 密碼", "Linux password"), 144);
+            pwLabel.AutoSize = true; pwLabel.Location = new Point(24, 144); Controls.Add(pwLabel);
             pw.SetBounds(134, 140, 282, 30); pw.UseSystemPasswordChar = true; Controls.Add(pw);
+            router.SetBounds(134, 140, 282, 30); Controls.Add(router);
 
             status.SetBounds(24, 184, 392, 84); status.ForeColor = Color.DimGray;
             Controls.Add(status);
@@ -112,7 +116,8 @@ namespace RemoteControl
 
             macs.Text = WakeStore.Macs(addr);
             int sel = 0; string v = WakeStore.Via(addr);
-            for (int i = 0; i < sites.Count; i++) if (Key(sites[i]) == v) sel = i + 1;
+            if (v.StartsWith(RouterPrefix)) { sel = 1; router.Text = v.Substring(RouterPrefix.Length); }
+            for (int i = 0; i < sites.Count; i++) if (Key(sites[i]) == v) sel = i + 2;
             via.SelectedIndexChanged += delegate { ShowVia(); };
             via.SelectedIndex = sel;
             ShowVia();
@@ -127,10 +132,15 @@ namespace RemoteControl
         void ShowVia()
         {
             int i = via.SelectedIndex;
-            pw.Enabled = i > 0;
-            pw.Text = i > 0 ? sites[i - 1].Password : "";
+            bool isRouter = i == 1;
+            router.Visible = isRouter; pw.Visible = !isRouter;
+            pwLabel.Text = isRouter ? L.T("路由器網址", "Router") : L.T("Linux 密碼", "Linux password");
+            pw.Enabled = i > 1;
+            pw.Text = i > 1 ? sites[i - 2].Password : "";
             status.ForeColor = Color.DimGray;
-            status.Text = i > 0
+            status.Text = isRouter
+                ? L.T("填家裡的對外網址和連接埠，例如 myhome.tplinkdns.com:40009。路由器要先設好連接埠轉送（UDP）和 IP 與 MAC 綁定。", "Enter your home's public address and port, such as myhome.tplinkdns.com:40009. Set up UDP port forwarding and IP-MAC binding on the router first.")
+                : i > 1
                 ? L.T("會登入這台 Linux，由它在自己的網路裡送出喚醒訊號。它必須和要喚醒的電腦在同一個網段。不需要 root。", "Signs in to this Linux machine, which sends the wake signal on its own network. It must be on the same subnet as the PC. No root needed.")
                 : L.T("只有這台電腦和要喚醒的電腦在同一個區域網路時才有用。", "Only works when this PC and the one to wake are on the same local network.");
         }
@@ -151,15 +161,25 @@ namespace RemoteControl
                 list.Add(m);
             }
             if (list.Count == 0) { Say(L.T("請先填網卡位址（連線過一次就會自動填好）。", "Enter the MAC address first (it is filled in after you have connected once)."), true); return; }
-            SshSite site = via.SelectedIndex > 0 ? sites[via.SelectedIndex - 1] : null;
-            string password = pw.Text;
-            WakeStore.Save(addr, string.Join(",", list.ToArray()), site == null ? "" : Key(site));
+            SshSite site = via.SelectedIndex > 1 ? sites[via.SelectedIndex - 2] : null;
+            string password = pw.Text, target = via.SelectedIndex == 1 ? router.Text.Trim() : null;
+            if (target != null)
+            {
+                string h; int pt;
+                if (!Wake.ParseRouter(target, out h, out pt)) { Say(L.T("路由器網址格式不對，例如 myhome.tplinkdns.com:40009", "Not a valid router address. Example: myhome.tplinkdns.com:40009"), true); return; }
+            }
+            WakeStore.Save(addr, string.Join(",", list.ToArray()), target != null ? RouterPrefix + target : site == null ? "" : Key(site));
             go.Enabled = false;
             Thread t = new Thread(delegate ()
             {
                 try
                 {
-                    if (site == null)
+                    if (target != null)
+                    {
+                        Say(L.T("正在送到路由器…", "Sending to the router..."), false);
+                        Wake.SendRouter(target, list);
+                    }
+                    else if (site == null)
                     {
                         if (Wake.SendLocal(list) == 0) throw new Exception(L.T("這台電腦目前沒有可以送出的網路。", "This PC has no network to send from."));
                     }

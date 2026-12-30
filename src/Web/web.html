@@ -506,12 +506,14 @@ function connect() {
 }
 
 // 斷線（重新開機、剛登入時換手、網路中斷）：每 3 秒自動重連，最多 5 分鐘；使用者自己按了連線或換電腦就停
-var retryTimer = null;
+var retryTimer = null, retrying = false;
 function retry(id, t0) {
-  clearTimeout(retryTimer);
+  clearTimeout(retryTimer); retrying = true;
   retryTimer = setTimeout(function () {
+    retrying = false;
     if (dev.id !== id || $('login').style.display === 'none') return;
     if (Date.now() - t0 > 300000 || /密碼|password/i.test($('loginMsg').textContent)) return;
+    retrying = true;
     if (!document.hidden && !$('go').disabled) { connect(); if ($('go').disabled) $('loginMsg').textContent = T('正在重新連線…', 'Reconnecting...'); }
     retry(id, t0);
   }, 3000);
@@ -1444,6 +1446,9 @@ onTap($('kbHide'), function () { kb.blur(); });
 })();
 
 var toastTimer = null;
+// 網頁有新版時：連線中、正在重連或正在輸入密碼就先不重新整理（見 devices.js）
+Devices.busy = function () { return !!ws || retrying || $('login').style.display === 'none' || $('go').disabled || document.activeElement === $('pw'); };
+Devices.notice = function (msg) { toast(msg, 6000); };
 function toast(msg, ms) {
   var t = $('toast'); t.textContent = msg; t.style.display = 'block';
   clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.style.display = 'none'; }, ms || 3000);

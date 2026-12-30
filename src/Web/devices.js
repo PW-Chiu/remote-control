@@ -208,12 +208,28 @@ var Devices = (function () {
   setFull();
   addEventListener('resize', setFull);
 
+  // 頁面自己填：busy() 正在連線或操作中就回傳 true；notice(文字) 顯示提示
+  var api = { SELF: SELF, busy: function () { return false; }, notice: function () {}, full: full, list: list, find: find, selected: selected, select: select, pw: pw, setPw: setPw,
+    wsUrl: wsUrl, httpBase: httpBase, render: render, normalize: normalize, needsFullName: needsFullName, isTailscale: isTailscale };
+
   // 把網頁存在這台裝置裡（見 sw.js）：入口電腦關著也打得開，再直接連其他電腦
   if (window.isSecureContext && navigator.serviceWorker) {
-    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(function (e) { console.warn('sw', e); });
+    var reg = null, hadCtrl = !!navigator.serviceWorker.controller, newPage = false, told = false;
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(function (r) { reg = r; }).catch(function (e) { console.warn('sw', e); });
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    // 新版網頁下載好了（sw.js 會馬上接手）：沒在用就自動重新整理；連線中先說一聲，斷開後再換，不打斷操作
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadCtrl) { hadCtrl = true; return; }        // 第一次存進這台裝置，不是新版
+      newPage = true;
+    });
+    setInterval(function () {
+      if (!newPage) return;
+      if (!api.busy()) { location.reload(); return; }
+      if (!told) { told = true; api.notice(t('網頁有新版，斷開後會自動更新', 'A new version of this page is ready. It updates after you disconnect.')); }
+    }, 2000);
+    // 從背景切回來時順便檢查有沒有新版（瀏覽器平常最多一天才檢查一次）
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && reg) reg.update().catch(function () {}); });
   }
 
-  return { SELF: SELF, full: full, list: list, find: find, selected: selected, select: select, pw: pw, setPw: setPw,
-    wsUrl: wsUrl, httpBase: httpBase, render: render, normalize: normalize, needsFullName: needsFullName, isTailscale: isTailscale };
+  return api;
 })();
