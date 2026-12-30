@@ -1289,7 +1289,24 @@ var kb = $('kb'), keys = $('keys'), SENT = ' ';
 var mods = { ctrl: false, alt: false, shift: false, win: false };
 var MODVK = { ctrl: [17, false], alt: [18, false], shift: [16, false], win: [91, true] };
 
-function key(vk, down, ext) { send(P_KEY, function (w) { w.u8(vk & 255); w.u8(vk >> 8); w.bool(down); w.bool(!!ext); }); }
+function key(vk, down, ext) { keyLog.add((down ? '送+' : '送-') + vk); send(P_KEY, function (w) { w.u8(vk & 255); w.u8(vk >> 8); w.bool(down); w.bool(!!ext); }); }
+// 前幾次按鍵收到哪些事件、焦點在哪、送了什麼寫進 network.log：iPad 上切換輸入法沒反應時才查得到原因
+var keyLog = (function () {
+  var left = 10, seq = [], timer = null;
+  function out() { timer = null; if (seq.length && left-- > 0) note('按鍵記錄 | ' + seq.join(' ')); seq = []; }
+  function where(t) { return !t ? '-' : t === kb ? 'kb' : t === document.body ? 'body' : (t.id || t.tagName || '?').toString().slice(0, 12); }
+  function add(s) { if (left <= 0 || stage.style.display !== 'block') return; if (seq.length < 60) seq.push(s); clearTimeout(timer); timer = setTimeout(out, 2000); }
+  ['keydown', 'keyup'].forEach(function (k) {
+    addEventListener(k, function (e) {
+      add((k === 'keydown' ? '↓' : '↑') + (e.key || '?') + '/' + (e.code || '-') + (e.keyCode === 229 ? '/229' : '') + (e.isComposing ? '/組字' : '') + (e.repeat ? '/重複' : '') + '@' + where(e.target) + (composing ? '[卡組字]' : ''));
+    }, true);
+  });
+  ['compositionstart', 'compositionend', 'focusin', 'focusout'].forEach(function (k) {
+    addEventListener(k, function (e) { add(k.replace('composition', '組字').replace('focus', '焦點') + '@' + where(e.target)); }, true);
+  });
+  addEventListener('pointerdown', function (e) { if (e.pointerType === 'pen') add('筆'); }, true);
+  return { add: add };
+})();
 function sendText(s) {
   if (!ws || ws.readyState !== 1 || !s) return;
   var u = new TextEncoder().encode(s), n = u.length, len = [];
