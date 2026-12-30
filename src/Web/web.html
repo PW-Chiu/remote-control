@@ -1365,7 +1365,7 @@ var composing = false, lastComposed = null;
 // 單按 Shift（中間沒按別的鍵）：送一次 Shift 給遠端，跟在 Windows 上一樣切換輸入法的中／英
 var shiftAlone = false;
 kb.addEventListener('keyup', function (e) {
-  if (e.key === 'Shift' && shiftAlone && !composing) { shiftAlone = false; combo(16, false, {}); }
+  if (e.key === 'Shift' && shiftAlone && !composing) { shiftAlone = false; combo(e.code === 'ShiftRight' ? 161 : 16, false, {}); }
 });
 kb.addEventListener('keydown', function (e) {
   shiftAlone = e.key === 'Shift' && !e.repeat;
@@ -1435,7 +1435,8 @@ kb.addEventListener('blur', function () { composing = false; showKeys(false); wi
 
 // 實體鍵盤（藍牙／外接）：沒開螢幕鍵盤時，按下／放開直接送到遠端（中文請用遠端電腦的輸入法）
 // Cmd 當成 Ctrl（跟上面一致），Option 是 Alt
-var HWMOD = { ShiftLeft: [16, 0], ShiftRight: [16, 0], ControlLeft: [17, 0], ControlRight: [17, 1], AltLeft: [18, 0], AltRight: [18, 1],
+// 右 Shift 送 VK_RSHIFT（161）：遠端有人設定「只有右 Shift 切換中英」時才分得出左右
+var HWMOD = { ShiftLeft: [16, 0], ShiftRight: [161, 0], ControlLeft: [17, 0], ControlRight: [17, 1], AltLeft: [18, 0], AltRight: [18, 1],
   MetaLeft: [17, 0], MetaRight: [17, 1] };
 var hwDown = {};
 function hwTarget(e) {

@@ -1718,6 +1718,7 @@ namespace RemoteControl
             int vk = (int)m.WParam.ToInt64() & 0xFF;
             bool down = m.Msg == WM_KEYDOWN || m.Msg == WM_SYSKEYDOWN;
             bool ext = ((m.LParam.ToInt64() >> 24) & 1) != 0;
+            if (vk == 0x10 && ((m.LParam.ToInt64() >> 16) & 0xFF) == 0x36) vk = 0xA1;   // 右 Shift：遠端設定只用右 Shift 切換中英時才分得出來
 
             // 本機快捷鍵 Ctrl+Alt+F：切換全螢幕
             if (down && vk == (int)Keys.F && (ModifierKeys & (Keys.Control | Keys.Alt)) == (Keys.Control | Keys.Alt))

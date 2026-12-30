@@ -1845,6 +1845,16 @@ namespace RemoteControl
             INPUT i = new INPUT();
             i.type = 1;
             i.u.ki.wVk = vk;
+            if (vk == 0x10 || vk == 0xA0 || vk == 0xA1)
+            {
+                // Shift 用掃描碼送（KEYEVENTF_SCANCODE），左右 Shift 才分得出來：
+                // 微軟注音可以設定只用右 Shift 切換中英，以前右 Shift 也被當成左 Shift 送，就切不動
+                i.u.ki.wVk = 0;
+                i.u.ki.wScan = vk == 0xA1 ? (ushort)0x36 : (ushort)0x2A;
+                i.u.ki.dwFlags = (down ? 0u : 0x0002u) | 0x0008u;
+                Send(i);
+                return;
+            }
             i.u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
             i.u.ki.dwFlags = (down ? 0u : 0x0002u) | (extended ? 0x0001u : 0u);
             Send(i);
